@@ -166,7 +166,8 @@ object TamashaWebScripts {
   """
 
   /**
-   * Exposes window.median.onesignal.{login, logout, register} so the existing website
+   * Exposes window.median.onesignal.{login, logout, register} and
+   * window.median.onesignal.externalUserId.{set, remove} so the existing website
    * integrates directly with OneSignal Android SDK v5 without website changes.
    */
   const val MEDIAN_ONESIGNAL_BRIDGE_JS = """
@@ -174,25 +175,38 @@ object TamashaWebScripts {
       window.median = window.median || {};
       if (!window.MedianOneSignalBridge) return;
       if (window.median.onesignal && window.median.onesignal.__youSeriesBridged) return;
+      var loginFn = function(externalId) {
+        var id = '';
+        if (typeof externalId === 'string' || typeof externalId === 'number') {
+          id = String(externalId);
+        } else if (externalId && typeof externalId === 'object') {
+          id = String(externalId.externalId || externalId.id || '');
+        }
+        window.MedianOneSignalBridge.login(id);
+        return Promise.resolve();
+      };
+      var logoutFn = function() {
+        window.MedianOneSignalBridge.logout();
+        return Promise.resolve();
+      };
       window.median.onesignal = {
         __youSeriesBridged: true,
-        login: function(externalId) {
-          var id = '';
-          if (typeof externalId === 'string' || typeof externalId === 'number') {
-            id = String(externalId);
-          } else if (externalId && typeof externalId === 'object') {
-            id = String(externalId.externalId || externalId.id || '');
-          }
-          window.MedianOneSignalBridge.login(id);
-          return Promise.resolve();
-        },
-        logout: function() {
-          window.MedianOneSignalBridge.logout();
-          return Promise.resolve();
-        },
+        login: loginFn,
+        logout: logoutFn,
         register: function() {
           window.MedianOneSignalBridge.register();
           return Promise.resolve();
+        },
+        externalUserId: {
+          set: function(params) {
+            var value = (params && typeof params === 'object' && params.externalId !== undefined)
+              ? params.externalId
+              : params;
+            return loginFn(value);
+          },
+          remove: function() {
+            return logoutFn();
+          }
         }
       };
     })();

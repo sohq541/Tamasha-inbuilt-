@@ -77,10 +77,14 @@ object OneSignalManager {
   }
 
   private fun extractTargetUrl(event: INotificationClickEvent): String? {
+    val data: JSONObject? = event.notification.additionalData
+    val explicitTarget = data?.optString("targetUrl", "")?.trim()
+    if (!explicitTarget.isNullOrEmpty()) return explicitTarget
+
     val launchUrl = event.notification.launchURL?.trim()
     if (!launchUrl.isNullOrEmpty()) return launchUrl
 
-    val data: JSONObject = event.notification.additionalData ?: return null
+    if (data == null) return null
     for (key in DEEP_LINK_KEYS) {
       val value = data.optString(key, "").trim()
       if (value.isNotEmpty()) return value
