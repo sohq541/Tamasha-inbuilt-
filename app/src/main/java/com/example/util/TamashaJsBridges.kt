@@ -89,6 +89,29 @@ class MedianOneSignalBridge(
   }
 }
 
+/**
+ * Syncs the live website background/theme color to the native Android status bar,
+ * navigation bar, and WebView surface so the app blends seamlessly edge-to-edge.
+ */
+class YouSeriesNativeUIBridge(
+  private val isCurrentPageTrusted: () -> Boolean,
+  private val onThemeColorDetected: (argb: Int, isDark: Boolean) -> Unit,
+) {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  @JavascriptInterface
+  fun reportSurfaceColor(r: Int, g: Int, b: Int) {
+    if (!isCurrentPageTrusted()) return
+    val cr = r.coerceIn(0, 255)
+    val cg = g.coerceIn(0, 255)
+    val cb = b.coerceIn(0, 255)
+    val argb = (0xFF shl 24) or (cr shl 16) or (cg shl 8) or cb
+    val luminance = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255.0
+    val isDark = luminance < 0.5
+    mainHandler.post { onThemeColorDetected(argb, isDark) }
+  }
+}
+
 object TamashaWebScripts {
   /**
    * Lightweight script injected into trusted tamasha.qd.je pages to:
@@ -254,12 +277,125 @@ object TamashaWebScripts {
     })();
   """
 
-  val COMBINED_UI_POLISH_JS: String = HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS
+  /**
+   * Makes the web UI feel native like Instagram: locks mobile viewport (no accidental zoom),
+   * kills gray/blue tap highlight boxes, disables ghost image dragging, removes 300ms click delay,
+   * and syncs live dark/light surface color to Android system bars.
+   */
+  const val NATIVE_INSTAGRAM_POLISH_JS = """
+    (function() {
+      // 1. Lock viewport like a native app (no accidental pinch/double-tap zoom)
+      var vp = document.querySelector('meta[name="viewport"]');
+      if (!vp && document.head) {
+        vp = document.createElement('meta');
+        vp.name = 'viewport';
+        document.head.appendChild(vp);
+      }
+      if (vp) {
+        vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+      }
+
+      // 2. Native touch feel: no tap highlight flash, no image drag ghost, fast taps
+      var styleId = '__youseries_native_polish';
+      if (!document.getElementById(styleId)) {
+        var style = document.createElement('style');
+        style.id = styleId;
+        style.type = 'text/css';
+        style.textContent =
+          'html, body, *, button, a, input, textarea, [role="button"] {' +
+          ' -webkit-tap-highlight-color: transparent !important;' +
+          ' outline: none !important; }' +
+          'html, body {' +
+          ' overscroll-behavior-x: none !important;' +
+          ' touch-action: manipulation; }' +
+          'img, video, svg, a {' +
+          ' -webkit-user-drag: none !important;' +
+          ' user-drag: none !important; }' +
+          'div, section, main, article, ul, ol {' +
+          ' -webkit-overflow-scrolling: touch; }';
+        var parent = document.head || document.documentElement;
+        if (parent) parent.appendChild(style);
+      }
+
+      // 3. Report actual computed surface color so Android status/nav bars match live theme
+      if (!window.YouSeriesNativeUI) return;
+      var lastReported = '';
+      var parseColor = function(str) {
+        if (!str || str === 'transparent') return null;
+        var m = str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/);
+        if (m) {
+          var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+          if (a < 0.85) return null;
+          return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+        }
+        var h = str.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        if (h) {
+          var hex = h[1];
+          if (hex.length === 3) {
+            hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+          }
+          return [
+            parseInt(hex.slice(0, 2), 16),
+            parseInt(hex.slice(2, 4), 16),
+            parseInt(hex.slice(4, 6), 16)
+          ];
+        }
+        return null;
+      };
+      var syncThemeColor = function() {
+        try {
+          var rootEl = document.querySelector('#root, #app, [data-reactroot], main');
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          var candidates = [
+            document.body ? getComputedStyle(document.body).backgroundColor : null,
+            document.documentElement ? getComputedStyle(document.documentElement).backgroundColor : null,
+            rootEl ? getComputedStyle(rootEl).backgroundColor : null,
+            metaTheme ? metaTheme.getAttribute('content') : null
+          ];
+          var rgb = null;
+          for (var i = 0; i < candidates.length; i++) {
+            rgb = parseColor(candidates[i]);
+            if (rgb) break;
+          }
+          if (!rgb) return;
+          var key = rgb.join(',');
+          if (key === lastReported) return;
+          lastReported = key;
+          window.YouSeriesNativeUI.reportSurfaceColor(rgb[0], rgb[1], rgb[2]);
+        } catch (e) {}
+      };
+      syncThemeColor();
+      setTimeout(syncThemeColor, 180);
+      setTimeout(syncThemeColor, 600);
+      if (!window.__youSeriesThemeWatcher) {
+        window.__youSeriesThemeWatcher = true;
+        var scheduleSync = function() {
+          setTimeout(syncThemeColor, 120);
+          setTimeout(syncThemeColor, 420);
+        };
+        document.addEventListener('click', scheduleSync, true);
+        window.addEventListener('popstate', scheduleSync);
+        window.addEventListener('hashchange', scheduleSync);
+        if (window.MutationObserver && document.documentElement) {
+          var observer = new MutationObserver(syncThemeColor);
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+          if (document.body) {
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+          }
+        }
+      }
+    })();
+  """
+
+  val COMBINED_UI_POLISH_JS: String =
+    HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS + "\n" + NATIVE_INSTAGRAM_POLISH_JS
 
   val COMBINED_TRUSTED_BOOTSTRAP_JS: String =
     HIDE_SCROLLBARS_JS +
       "\n" +
       DISABLE_TEXT_SELECTION_JS +
+      "\n" +
+      NATIVE_INSTAGRAM_POLISH_JS +
       "\n" +
       MEDIAN_ONESIGNAL_BRIDGE_JS +
       "\n" +

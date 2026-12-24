@@ -6,24 +6,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -44,7 +38,7 @@ fun BottomLoadingProgressBar(
   val animatedProgress by
     animateFloatAsState(
       targetValue = (progress.coerceIn(0, 100) / 100f),
-      animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+      animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
       label = "bottom_progress_fraction",
     )
 
@@ -52,35 +46,28 @@ fun BottomLoadingProgressBar(
 
   AnimatedVisibility(
     visible = visible,
-    enter = fadeIn(tween(140)) + slideInVertically { it },
-    exit = fadeOut(tween(260)) + slideOutVertically { it },
+    enter = fadeIn(tween(100)),
+    exit = fadeOut(tween(220)),
     modifier = modifier,
   ) {
     Box(
-      modifier =
-        Modifier.fillMaxWidth()
-          .navigationBarsPadding()
-          .padding(horizontal = 0.dp)
-          .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+      modifier = Modifier.fillMaxWidth().navigationBarsPadding()
     ) {
       Canvas(
         modifier =
           Modifier.fillMaxWidth()
-            .height(4.dp)
-            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+            .height(2.5.dp)
             .testTag("bottom_loading_progress_bar")
             .semantics {
               contentDescription = progressDescription
               progressBarRangeInfo = ProgressBarRangeInfo(animatedProgress, 0f..1f)
             }
       ) {
-        // Subtle track
         drawRect(
-          color = TamashaCrimson.copy(alpha = 0.14f),
+          color = Color.Transparent,
           size = size,
         )
-        // Active gradient bar
-        val fillWidth = (size.width * animatedProgress).coerceAtLeast(size.width * 0.06f)
+        val fillWidth = (size.width * animatedProgress).coerceAtLeast(size.width * 0.05f)
         drawRoundRect(
           brush =
             Brush.horizontalGradient(
@@ -89,7 +76,7 @@ fun BottomLoadingProgressBar(
               endX = fillWidth,
             ),
           size = Size(width = fillWidth, height = size.height),
-          cornerRadius = CornerRadius(x = 4f, y = 4f),
+          cornerRadius = CornerRadius(x = 3f, y = 3f),
         )
       }
     }

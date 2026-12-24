@@ -33,6 +33,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -92,6 +94,7 @@ import com.example.util.TamashaDownloadHelper
 import com.example.util.TamashaNotificationBridge
 import com.example.util.TamashaNotificationHelper
 import com.example.util.TamashaWebScripts
+import com.example.util.YouSeriesNativeUIBridge
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,15 +116,30 @@ fun TamashaApp(
   val darkTheme = isSystemInDarkTheme()
   val view = LocalView.current
 
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  var siteSurfaceColor by remember { mutableStateOf<Color?>(null) }
+  var siteIsDark by remember { mutableStateOf<Boolean?>(null) }
+  val fallbackSurfaceColor = MaterialTheme.colorScheme.background
+  val targetSurfaceColor = siteSurfaceColor ?: fallbackSurfaceColor
+  val animatedSurfaceColor by animateColorAsState(
+    targetValue = targetSurfaceColor,
+    label = "surface_color",
+  )
+  val effectiveIsDark = siteIsDark ?: darkTheme
+  val targetSurfaceArgb = targetSurfaceColor.toArgb()
+
+  LaunchedEffect(targetSurfaceArgb, webViewRef) {
+    webViewRef?.setBackgroundColor(targetSurfaceArgb)
+  }
+
   SideEffect {
     val activity = context.findActivity() ?: return@SideEffect
     val controller = WindowCompat.getInsetsController(activity.window, view)
-    val useLightBars = !darkTheme && !uiState.isSplashVisible && !uiState.isFullscreenVideo
+    val useLightBars = !effectiveIsDark && !uiState.isSplashVisible && !uiState.isFullscreenVideo
     controller.isAppearanceLightStatusBars = useLightBars
     controller.isAppearanceLightNavigationBars = useLightBars
   }
 
-  var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
   // File upload, camera, notification & download runtime state
@@ -591,7 +609,7 @@ fun TamashaApp(
 
   Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
+      containerColor = animatedSurfaceColor,
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = {
         SnackbarHost(
@@ -603,7 +621,7 @@ fun TamashaApp(
       Box(
         modifier =
           Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(animatedSurfaceColor)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -619,8 +637,10 @@ fun TamashaApp(
                   ViewGroup.LayoutParams.MATCH_PARENT,
                 )
 
+              setBackgroundColor(targetSurfaceArgb)
               setLayerType(View.LAYER_TYPE_HARDWARE, null)
               isNestedScrollingEnabled = true
+              isLongClickable = false
               isVerticalScrollBarEnabled = false
               isHorizontalScrollBarEnabled = false
               isScrollbarFadingEnabled = false
@@ -634,9 +654,9 @@ fun TamashaApp(
                 databaseEnabled = true
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                builtInZoomControls = true
+                builtInZoomControls = false
                 displayZoomControls = false
-                setSupportZoom(true)
+                setSupportZoom(false)
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
@@ -692,6 +712,17 @@ fun TamashaApp(
                   },
                 ),
                 "MedianOneSignalBridge",
+              )
+
+              addJavascriptInterface(
+                YouSeriesNativeUIBridge(
+                  isCurrentPageTrusted = { currentPageTrusted.get() },
+                  onThemeColorDetected = { argb, isDark ->
+                    siteSurfaceColor = Color(argb)
+                    siteIsDark = isDark
+                  },
+                ),
+                "YouSeriesNativeUI",
               )
 
               setDownloadListener(
