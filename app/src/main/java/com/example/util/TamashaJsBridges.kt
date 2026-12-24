@@ -1,0 +1,116 @@
+package com.example.util
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+
+/**
+ * Exposes native Android notification capabilities to trusted tamasha.qd.je pages
+ * and bridges standard Web Notification API calls.
+ */
+class TamashaNotificationBridge(
+  private val context: Context,
+  private val isCurrentPageTrusted: () -> Boolean,
+  private val onRequestPermission: () -> Unit,
+) {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  @JavascriptInterface
+  fun isPermissionGranted(): Boolean {
+    if (!isCurrentPageTrusted()) return false
+    return TamashaNotificationHelper.hasNotificationPermission(context)
+  }
+
+  @JavascriptInterface
+  fun requestPermission() {
+    if (!isCurrentPageTrusted()) return
+    mainHandler.post { onRequestPermission() }
+  }
+
+  @JavascriptInterface
+  fun showNotification(title: String?, body: String?, targetUrl: String?): Boolean {
+    if (!isCurrentPageTrusted()) return false
+    val safeTitle = title?.take(120).orEmpty()
+    val safeBody = body?.take(500).orEmpty()
+    return TamashaNotificationHelper.showUpdateNotification(
+      context = context,
+      title = safeTitle,
+      body = safeBody,
+      targetUrl = targetUrl,
+    )
+  }
+}
+
+/**
+ * Receives base64-encoded blob:/data: download payloads converted in JS by the trusted page.
+ */
+class TamashaDownloadBridge(
+  private val isCurrentPageTrusted: () -> Boolean,
+  private val onBase64Download: (base64: String, fileName: String?, mimeType: String?) -> Unit,
+) {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  @JavascriptInterface
+  fun saveBase64(base64Data: String?, fileName: String?, mimeType: String?) {
+    if (!isCurrentPageTrusted() || base64Data.isNullOrBlank()) return
+    mainHandler.post { onBase64Download(base64Data, fileName, mimeType) }
+  }
+}
+
+object TamashaWebScripts {
+  /**
+   * Lightweight script injected into trusted tamasha.qd.je pages to:
+   * 1. Polyfill standard window.Notification onto the native Android Notification bridge.
+   * 2. Provide helper conversion for blob: downloads triggered via <a download> or DownloadListener.
+   */
+  const val TRUSTED_BRIDGE_BOOTSTRAP_JS = """
+    (function() {
+      if (window.__tamashaNativeBridged) return;
+      window.__tamashaNativeBridged = true;
+
+      if (window.TamashaNotifications) {
+        function NativeNotification(title, options) {
+          var opts = options || {};
+          var body = opts.body || '';
+          var url = (opts.data && opts.data.url) ? opts.data.url : window.location.href;
+          window.TamashaNotifications.showNotification(String(title || ''), String(body), String(url));
+          this.title = title;
+          this.body = body;
+          this.close = function() {};
+        }
+        Object.defineProperty(NativeNotification, 'permission', {
+          get: function() {
+            return window.TamashaNotifications.isPermissionGranted() ? 'granted' : 'default';
+          }
+        });
+        NativeNotification.requestPermission = function(cb) {
+          window.TamashaNotifications.requestPermission();
+          var status = window.TamashaNotifications.isPermissionGranted() ? 'granted' : 'default';
+          if (typeof cb === 'function') cb(status);
+          return Promise.resolve(status);
+        };
+        window.Notification = NativeNotification;
+      }
+
+      if (window.TamashaDownloader) {
+        window.__tamashaFetchBlob = function(blobUrl, suggestedName, mimeType) {
+          fetch(blobUrl)
+            .then(function(res) { return res.blob(); })
+            .then(function(blob) {
+              var reader = new FileReader();
+              reader.onloadend = function() {
+                window.TamashaDownloader.saveBase64(
+                  reader.result || '',
+                  suggestedName || '',
+                  mimeType || blob.type || ''
+                );
+              };
+              reader.readAsDataURL(blob);
+            })
+            .catch(function() {});
+        };
+      }
+    })();
+  """
+}

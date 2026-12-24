@@ -1,0 +1,6 @@
+{
+  "name": "Tamasha",
+  "description": "Native-like Android WebView wrapper for tamasha.qd.je with splash screen, pull-to-refresh, bottom loading progress bar, offline error retry screen, back navigation, and camera/file upload support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

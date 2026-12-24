@@ -1,0 +1,58 @@
+<resources>
+    <string name="app_name">Tamasha</string>
+    <string name="splash_logo_cd">Tamasha logo</string>
+    <string name="splash_tagline">Your stage, live</string>
+    <string name="splash_loading">Loading experience…</string>
+
+    <string name="offline_illustration_cd">No internet connection illustration</string>
+    <string name="offline_title">You\'re offline</string>
+    <string name="offline_subtitle">We couldn\'t reach tamasha.qd.je. Check your internet connection and try again.</string>
+    <string name="offline_retry_button">Try Again</string>
+    <string name="offline_retrying">Checking connection…</string>
+    <string name="offline_open_settings">Network Settings</string>
+    <string name="offline_status_label">Connection lost</string>
+
+    <string name="error_generic_title">Unable to load page</string>
+    <string name="error_generic_subtitle">Something interrupted loading this page. Pull down or tap below to retry.</string>
+    <string name="error_go_home">Return Home</string>
+    <string name="error_detail_prefix">Details:</string>
+
+    <string name="progress_bar_cd">Page loading progress</string>
+
+    <string name="upload_sheet_title">Upload media or file</string>
+    <string name="upload_sheet_subtitle">Choose how you want to provide the file requested by Tamasha</string>
+    <string name="upload_option_camera">Take a Photo</string>
+    <string name="upload_option_camera_desc">Capture a new photo with your camera</string>
+    <string name="upload_option_gallery">Choose Photo or Video</string>
+    <string name="upload_option_gallery_desc">Select media using the system Photo Picker</string>
+    <string name="upload_option_files">Browse Documents &amp; Files</string>
+    <string name="upload_option_files_desc">Pick any file from your device storage</string>
+    <string name="upload_cancel">Cancel</string>
+
+    <string name="camera_permission_rationale_title">Camera permission needed</string>
+    <string name="camera_permission_rationale_body">Tamasha needs access to your camera so you can take photos or use live camera features inside the site.</string>
+    <string name="camera_permission_allow">Allow Camera</string>
+    <string name="camera_permission_denied_snackbar">Camera permission is required for this feature. Enable it in App Settings to continue.</string>
+    <string name="camera_permission_settings">Settings</string>
+    <string name="camera_unavailable_snackbar">Unable to open the camera on this device.</string>
+
+    <string name="exit_confirm_snackbar">Press back again to exit Tamasha</string>
+    <string name="external_app_error">No app found to open this link.</string>
+    <string name="download_started_snackbar">Downloading %1$s…</string>
+    <string name="download_completed_snackbar">Downloaded %1$s</string>
+    <string name="download_open_action">Open</string>
+    <string name="download_failed_snackbar">Download failed. Please try again.</string>
+    <string name="download_no_viewer_snackbar">File saved to Downloads, but no app can open it.</string>
+    <string name="download_notification_title">Download complete</string>
+    <string name="download_notification_body">%1$s saved to Downloads</string>
+
+    <string name="notification_channel_updates_name">Updates &amp; Alerts</string>
+    <string name="notification_channel_updates_desc">Notifications and updates from Tamasha</string>
+    <string name="notification_channel_downloads_name">Downloads</string>
+    <string name="notification_channel_downloads_desc">Progress and completion alerts for downloaded files</string>
+    <string name="notification_permission_title">Enable notifications</string>
+    <string name="notification_permission_body">Allow Tamasha to send you update alerts and notify you when your downloads finish.</string>
+    <string name="notification_permission_allow">Allow</string>
+    <string name="notification_permission_not_now">Not Now</string>
+    <string name="notification_permission_denied_snackbar">Notifications are turned off. Enable them in App Settings anytime.</string>
+</resources>

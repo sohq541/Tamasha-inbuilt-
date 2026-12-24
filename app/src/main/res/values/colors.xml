@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tamasha_splash_bg">#101B31</color>
+    <color name="tamasha_offline_bg">#142036</color>
+    <color name="tamasha_crimson">#E11D48</color>
+    <color name="tamasha_amber">#F59E0B</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
