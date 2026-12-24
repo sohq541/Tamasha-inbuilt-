@@ -194,10 +194,14 @@ class WebViewViewModel : ViewModel() {
   }
 
   fun onReturnHome() {
+    onNavigateToUrl(HOME_URL)
+  }
+
+  fun onNavigateToUrl(url: String) {
     _uiState.update {
       it.copy(
         errorState = null,
-        currentUrl = HOME_URL,
+        currentUrl = url,
         isPageLoading = true,
         loadProgress = 10,
       )

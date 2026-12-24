@@ -58,6 +58,37 @@ class TamashaDownloadBridge(
   }
 }
 
+/**
+ * Handles median.onesignal calls invoked by https://www.tamasha.qd.je/ without modifying the site.
+ */
+class MedianOneSignalBridge(
+  private val isCurrentPageTrusted: () -> Boolean,
+  private val onRegister: () -> Unit,
+) {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  @JavascriptInterface
+  fun login(externalId: String?) {
+    if (!isCurrentPageTrusted()) return
+    val cleanId = externalId?.trim().orEmpty()
+    if (cleanId.isNotEmpty()) {
+      OneSignalManager.login(cleanId)
+    }
+  }
+
+  @JavascriptInterface
+  fun logout() {
+    if (!isCurrentPageTrusted()) return
+    OneSignalManager.logout()
+  }
+
+  @JavascriptInterface
+  fun register() {
+    if (!isCurrentPageTrusted()) return
+    mainHandler.post { onRegister() }
+  }
+}
+
 object TamashaWebScripts {
   /**
    * Lightweight script injected into trusted tamasha.qd.je pages to:
@@ -131,6 +162,39 @@ object TamashaWebScripts {
         ' display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }';
       var parent = document.head || document.documentElement;
       if (parent) parent.appendChild(style);
+    })();
+  """
+
+  /**
+   * Exposes window.median.onesignal.{login, logout, register} so the existing website
+   * integrates directly with OneSignal Android SDK v5 without website changes.
+   */
+  const val MEDIAN_ONESIGNAL_BRIDGE_JS = """
+    (function() {
+      window.median = window.median || {};
+      if (!window.MedianOneSignalBridge) return;
+      if (window.median.onesignal && window.median.onesignal.__youSeriesBridged) return;
+      window.median.onesignal = {
+        __youSeriesBridged: true,
+        login: function(externalId) {
+          var id = '';
+          if (typeof externalId === 'string' || typeof externalId === 'number') {
+            id = String(externalId);
+          } else if (externalId && typeof externalId === 'object') {
+            id = String(externalId.externalId || externalId.id || '');
+          }
+          window.MedianOneSignalBridge.login(id);
+          return Promise.resolve();
+        },
+        logout: function() {
+          window.MedianOneSignalBridge.logout();
+          return Promise.resolve();
+        },
+        register: function() {
+          window.MedianOneSignalBridge.register();
+          return Promise.resolve();
+        }
+      };
     })();
   """
 }

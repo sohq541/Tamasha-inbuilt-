@@ -63,14 +63,21 @@ object TamashaNotificationHelper {
 
   fun sanitizeTargetUrl(rawUrl: String?): String {
     if (rawUrl.isNullOrBlank()) return WebViewViewModel.HOME_URL
-    val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return WebViewViewModel.HOME_URL
+    val trimmed = rawUrl.trim()
+    val candidate =
+      if (trimmed.startsWith("/")) {
+        WebViewViewModel.HOME_URL.trimEnd('/') + trimmed
+      } else {
+        trimmed
+      }
+    val parsed = runCatching { Uri.parse(candidate) }.getOrNull() ?: return WebViewViewModel.HOME_URL
     val scheme = parsed.scheme?.lowercase()
     val host = parsed.host?.lowercase().orEmpty()
     val isTrusted =
       (scheme == "https" || scheme == "http") &&
         (host == WebViewViewModel.ALLOWED_HOST_SUFFIX ||
           host.endsWith(".${WebViewViewModel.ALLOWED_HOST_SUFFIX}"))
-    return if (isTrusted) rawUrl else WebViewViewModel.HOME_URL
+    return if (isTrusted) candidate else WebViewViewModel.HOME_URL
   }
 
   fun showUpdateNotification(

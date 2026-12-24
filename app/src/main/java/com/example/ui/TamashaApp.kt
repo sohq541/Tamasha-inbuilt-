@@ -87,7 +87,9 @@ import com.example.ui.components.OfflineErrorScreen
 import com.example.ui.components.PullRefreshIndicatorOverlay
 import com.example.ui.components.SplashOverlay
 import com.example.util.FileUploadHelper
+import com.example.util.MedianOneSignalBridge
 import com.example.util.NetworkMonitor
+import com.example.util.OneSignalManager
 import com.example.util.TamashaDownloadBridge
 import com.example.util.TamashaDownloadHelper
 import com.example.util.TamashaNotificationBridge
@@ -270,7 +272,9 @@ fun TamashaApp(
 
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-      if (!granted) {
+      if (granted) {
+        OneSignalManager.onNotificationPermissionGranted()
+      } else {
         scope.launch {
           val result =
             snackbarHostState.showSnackbar(
@@ -399,18 +403,33 @@ fun TamashaApp(
     }
   }
 
-  // Route tapped notification deep-link URLs into the WebView
+  // Route tapped local notification deep-link URLs into the WebView
   LaunchedEffect(deepLinkUrl, webViewRef) {
     val target = deepLinkUrl ?: return@LaunchedEffect
     val wv = webViewRef ?: return@LaunchedEffect
     val safeUrl = TamashaNotificationHelper.sanitizeTargetUrl(target)
     if (NetworkMonitor.isOnline(context)) {
-      viewModel.onReturnHome()
+      viewModel.onNavigateToUrl(safeUrl)
       wv.loadUrl(safeUrl)
     } else {
       viewModel.onOfflineDetected()
     }
     onDeepLinkConsumed()
+  }
+
+  // Route tapped OneSignal notification click deep-link URLs directly into the WebView
+  val oneSignalDeepLink by OneSignalManager.pendingDeepLinkUrl.collectAsStateWithLifecycle()
+  LaunchedEffect(oneSignalDeepLink, webViewRef) {
+    val target = oneSignalDeepLink ?: return@LaunchedEffect
+    val wv = webViewRef ?: return@LaunchedEffect
+    val safeUrl = TamashaNotificationHelper.sanitizeTargetUrl(target)
+    if (NetworkMonitor.isOnline(context)) {
+      viewModel.onNavigateToUrl(safeUrl)
+      wv.loadUrl(safeUrl)
+    } else {
+      viewModel.onOfflineDetected()
+    }
+    OneSignalManager.consumeDeepLinkUrl()
   }
 
   // Listen for DownloadManager completions for downloads triggered from Tamasha
@@ -619,6 +638,23 @@ fun TamashaApp(
                 "TamashaDownloader",
               )
 
+              addJavascriptInterface(
+                MedianOneSignalBridge(
+                  isCurrentPageTrusted = { currentPageTrusted.get() },
+                  onRegister = {
+                    if (
+                      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !TamashaNotificationHelper.hasNotificationPermission(ctx)
+                    ) {
+                      requestNotificationPermissionIfNeeded(showRationaleFirst = true)
+                    } else {
+                      OneSignalManager.onNotificationPermissionGranted()
+                    }
+                  },
+                ),
+                "MedianOneSignalBridge",
+              )
+
               setDownloadListener(
                 DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                   val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return@DownloadListener
@@ -720,13 +756,20 @@ fun TamashaApp(
 
                   override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    currentPageTrusted.set(isTrustedTamashaUrl(url))
+                    val trusted = isTrustedTamashaUrl(url)
+                    currentPageTrusted.set(trusted)
+                    if (trusted) {
+                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
+                    }
                     viewModel.onPageStarted(url)
                   }
 
                   override fun onPageCommitVisible(view: WebView?, url: String?) {
                     super.onPageCommitVisible(view, url)
                     view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
+                    if (isTrustedTamashaUrl(url)) {
+                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
+                    }
                   }
 
                   override fun onPageFinished(view: WebView?, url: String?) {
@@ -736,6 +779,7 @@ fun TamashaApp(
                     val trusted = isTrustedTamashaUrl(url)
                     currentPageTrusted.set(trusted)
                     if (trusted) {
+                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
                       view?.evaluateJavascript(TamashaWebScripts.TRUSTED_BRIDGE_BOOTSTRAP_JS, null)
                     }
                     viewModel.onPageFinished(url, view?.canGoBack() == true)
@@ -882,7 +926,17 @@ fun TamashaApp(
               webViewRef = this
 
               if (NetworkMonitor.isOnline(ctx)) {
-                loadUrl(WebViewViewModel.HOME_URL)
+                val initialDeepLink = deepLinkUrl ?: OneSignalManager.pendingDeepLinkUrl.value
+                val initialUrl =
+                  if (!initialDeepLink.isNullOrBlank()) {
+                    OneSignalManager.consumeDeepLinkUrl()
+                    onDeepLinkConsumed()
+                    TamashaNotificationHelper.sanitizeTargetUrl(initialDeepLink)
+                  } else {
+                    WebViewViewModel.HOME_URL
+                  }
+                viewModel.onNavigateToUrl(initialUrl)
+                loadUrl(initialUrl)
               } else {
                 viewModel.onOfflineDetected()
               }
