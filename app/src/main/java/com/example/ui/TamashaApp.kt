@@ -54,7 +54,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,9 +81,7 @@ import com.example.R
 import com.example.ui.components.BottomLoadingProgressBar
 import com.example.ui.components.CameraPermissionRationaleDialog
 import com.example.ui.components.NotificationPermissionDialog
-import com.example.ui.components.ObservableWebView
 import com.example.ui.components.OfflineErrorScreen
-import com.example.ui.components.PullRefreshIndicatorOverlay
 import com.example.ui.components.SplashOverlay
 import com.example.util.FileUploadHelper
 import com.example.util.MedianOneSignalBridge
@@ -124,8 +121,7 @@ fun TamashaApp(
     controller.isAppearanceLightNavigationBars = useLightBars
   }
 
-  var webViewRef by remember { mutableStateOf<ObservableWebView?>(null) }
-  var pullFraction by remember { mutableFloatStateOf(0f) }
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
   // File upload, camera, notification & download runtime state
@@ -556,15 +552,6 @@ fun TamashaApp(
     }
   }
 
-  // Keep WebView refreshing flag synced
-  LaunchedEffect(uiState.isRefreshing, uiState.errorState, uiState.isFullscreenVideo) {
-    webViewRef?.isCurrentlyRefreshing = uiState.isRefreshing
-    webViewRef?.isRefreshEnabled = uiState.errorState == null && !uiState.isFullscreenVideo
-    if (!uiState.isRefreshing) {
-      pullFraction = 0f
-    }
-  }
-
   // Back button navigation stack handling
   BackHandler(enabled = true) {
     when {
@@ -621,17 +608,19 @@ fun TamashaApp(
             .navigationBarsPadding()
             .imePadding()
       ) {
-        // Real Android WebView host
+        // Native Android WebView host with unobstructed scrolling inside all overlays/modals
         AndroidView(
           modifier = Modifier.fillMaxSize().testTag("tamasha_webview"),
           factory = { ctx ->
-            ObservableWebView(ctx).apply {
+            WebView(ctx).apply {
               layoutParams =
                 ViewGroup.LayoutParams(
                   ViewGroup.LayoutParams.MATCH_PARENT,
                   ViewGroup.LayoutParams.MATCH_PARENT,
                 )
 
+              setLayerType(View.LAYER_TYPE_HARDWARE, null)
+              isNestedScrollingEnabled = true
               isVerticalScrollBarEnabled = false
               isHorizontalScrollBarEnabled = false
               isScrollbarFadingEnabled = false
@@ -651,6 +640,7 @@ fun TamashaApp(
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
+                offscreenPreRaster = true
                 allowFileAccess = false
                 allowContentAccess = true
                 @Suppress("DEPRECATION")
@@ -664,18 +654,6 @@ fun TamashaApp(
               CookieManager.getInstance().apply {
                 setAcceptCookie(true)
                 setAcceptThirdPartyCookies(webView, true)
-              }
-
-              onPullProgress = { fraction -> pullFraction = fraction }
-              onPullTriggered = {
-                val online = NetworkMonitor.isOnline(ctx)
-                if (online) {
-                  viewModel.onRefreshStarted()
-                  reload()
-                } else {
-                  pullFraction = 0f
-                  viewModel.onOfflineDetected()
-                }
               }
 
               addJavascriptInterface(
@@ -827,24 +805,30 @@ fun TamashaApp(
 
                   override fun onPageCommitVisible(view: WebView?, url: String?) {
                     super.onPageCommitVisible(view, url)
-                    view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
-                    view?.evaluateJavascript(TamashaWebScripts.DISABLE_TEXT_SELECTION_JS, null)
-                    if (isTrustedTamashaUrl(url)) {
-                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
-                    }
+                    viewModel.onFirstContentVisible()
+                    val trusted = isTrustedTamashaUrl(url)
+                    val script =
+                      if (trusted) {
+                        TamashaWebScripts.COMBINED_UI_POLISH_JS +
+                          "\n" +
+                          TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS
+                      } else {
+                        TamashaWebScripts.COMBINED_UI_POLISH_JS
+                      }
+                    view?.evaluateJavascript(script, null)
                   }
 
                   override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    pullFraction = 0f
-                    view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
-                    view?.evaluateJavascript(TamashaWebScripts.DISABLE_TEXT_SELECTION_JS, null)
                     val trusted = isTrustedTamashaUrl(url)
                     currentPageTrusted.set(trusted)
-                    if (trusted) {
-                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
-                      view?.evaluateJavascript(TamashaWebScripts.TRUSTED_BRIDGE_BOOTSTRAP_JS, null)
-                    }
+                    val script =
+                      if (trusted) {
+                        TamashaWebScripts.COMBINED_TRUSTED_BOOTSTRAP_JS
+                      } else {
+                        TamashaWebScripts.COMBINED_UI_POLISH_JS
+                      }
+                    view?.evaluateJavascript(script, null)
                     viewModel.onPageFinished(url, view?.canGoBack() == true)
                   }
 
@@ -865,7 +849,6 @@ fun TamashaApp(
                   ) {
                     super.onReceivedError(view, request, error)
                     if (request?.isForMainFrame == true) {
-                      pullFraction = 0f
                       val online = NetworkMonitor.isOnline(ctx)
                       viewModel.onMainFrameError(
                         description = error?.description?.toString().orEmpty(),
@@ -881,9 +864,6 @@ fun TamashaApp(
                   override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     super.onProgressChanged(view, newProgress)
                     viewModel.onProgressChanged(newProgress)
-                    if (newProgress >= 100) {
-                      pullFraction = 0f
-                    }
                   }
 
                   override fun onShowFileChooser(
@@ -1037,15 +1017,6 @@ fun TamashaApp(
           },
           update = { /* State updates are driven imperatively via webViewRef */ },
         )
-
-        // Pull-to-refresh floating indicator
-        if (uiState.errorState == null && !uiState.isFullscreenVideo) {
-          PullRefreshIndicatorOverlay(
-            pullFraction = pullFraction,
-            isRefreshing = uiState.isRefreshing,
-            modifier = Modifier.align(Alignment.TopCenter),
-          )
-        }
 
         // Offline / error screen overlay
         uiState.errorState?.let { error ->

@@ -25,7 +25,6 @@ data class WebUiState(
   val isSplashVisible: Boolean = true,
   val loadProgress: Int = 0,
   val isPageLoading: Boolean = true,
-  val isRefreshing: Boolean = false,
   val canGoBack: Boolean = false,
   val currentUrl: String = WebViewViewModel.HOME_URL,
   val errorState: WebErrorState? = null,
@@ -82,16 +81,24 @@ class WebViewViewModel : ViewModel() {
     }
   }
 
+  fun onFirstContentVisible() {
+    initialLoadSettled = true
+    tryDismissSplash()
+  }
+
   fun onProgressChanged(progress: Int) {
     val clamped = progress.coerceIn(0, 100)
     _uiState.update { state ->
-      state.copy(
-        loadProgress = clamped,
-        isPageLoading = clamped < 100,
-        isRefreshing = if (clamped >= 100) false else state.isRefreshing,
-      )
+      if (state.loadProgress == clamped && state.isPageLoading == (clamped < 100)) {
+        state
+      } else {
+        state.copy(
+          loadProgress = clamped,
+          isPageLoading = clamped < 100,
+        )
+      }
     }
-    if (clamped >= 90) {
+    if (clamped >= 60) {
       initialLoadSettled = true
       tryDismissSplash()
     }
@@ -102,7 +109,6 @@ class WebViewViewModel : ViewModel() {
       state.copy(
         isPageLoading = false,
         loadProgress = 100,
-        isRefreshing = false,
         isCheckingConnection = false,
         canGoBack = canGoBack,
         currentUrl = url ?: state.currentUrl,
@@ -114,10 +120,14 @@ class WebViewViewModel : ViewModel() {
 
   fun onHistoryUpdated(url: String?, canGoBack: Boolean) {
     _uiState.update { state ->
-      state.copy(
-        canGoBack = canGoBack,
-        currentUrl = url ?: state.currentUrl,
-      )
+      if (state.canGoBack == canGoBack && state.currentUrl == (url ?: state.currentUrl)) {
+        state
+      } else {
+        state.copy(
+          canGoBack = canGoBack,
+          currentUrl = url ?: state.currentUrl,
+        )
+      }
     }
   }
 
@@ -125,7 +135,6 @@ class WebViewViewModel : ViewModel() {
     _uiState.update { state ->
       state.copy(
         isPageLoading = false,
-        isRefreshing = false,
         isCheckingConnection = false,
         errorState = WebErrorState.Offline,
       )
@@ -144,27 +153,12 @@ class WebViewViewModel : ViewModel() {
     _uiState.update { state ->
       state.copy(
         isPageLoading = false,
-        isRefreshing = false,
         isCheckingConnection = false,
         errorState = mappedError,
       )
     }
     initialLoadSettled = true
     tryDismissSplash()
-  }
-
-  fun onRefreshStarted() {
-    _uiState.update { state ->
-      state.copy(
-        isRefreshing = true,
-        isPageLoading = true,
-        loadProgress = 12,
-      )
-    }
-  }
-
-  fun onRefreshFinished() {
-    _uiState.update { it.copy(isRefreshing = false) }
   }
 
   fun onRetryInitiated(isNetworkConnected: Boolean): Boolean {
@@ -231,9 +225,9 @@ class WebViewViewModel : ViewModel() {
   companion object {
     const val HOME_URL = "https://www.tamasha.qd.je/"
     const val ALLOWED_HOST_SUFFIX = "tamasha.qd.je"
-    private const val MIN_SPLASH_DURATION_MS = 1300L
-    private const val MAX_SPLASH_DURATION_MS = 4500L
-    private const val RETRY_FEEDBACK_DELAY_MS = 600L
+    private const val MIN_SPLASH_DURATION_MS = 300L
+    private const val MAX_SPLASH_DURATION_MS = 2000L
+    private const val RETRY_FEEDBACK_DELAY_MS = 400L
 
     private val OFFLINE_ERROR_CODES =
       setOf(

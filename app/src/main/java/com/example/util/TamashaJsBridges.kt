@@ -253,4 +253,15 @@ object TamashaWebScripts {
       };
     })();
   """
+
+  val COMBINED_UI_POLISH_JS: String = HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS
+
+  val COMBINED_TRUSTED_BOOTSTRAP_JS: String =
+    HIDE_SCROLLBARS_JS +
+      "\n" +
+      DISABLE_TEXT_SELECTION_JS +
+      "\n" +
+      MEDIAN_ONESIGNAL_BRIDGE_JS +
+      "\n" +
+      TRUSTED_BRIDGE_BOOTSTRAP_JS
 }

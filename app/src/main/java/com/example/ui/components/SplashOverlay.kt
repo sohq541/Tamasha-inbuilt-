@@ -76,7 +76,7 @@ fun SplashOverlay(
   val logoAlpha by
     animateFloatAsState(
       targetValue = if (logoEntered) 1f else 0f,
-      animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+      animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
       label = "splash_logo_alpha",
     )
 
@@ -117,8 +117,8 @@ fun SplashOverlay(
 
   AnimatedVisibility(
     visible = visible,
-    enter = fadeIn(tween(150)),
-    exit = fadeOut(tween(420)) + scaleOut(targetScale = 1.06f, animationSpec = tween(420)),
+    enter = fadeIn(tween(100)),
+    exit = fadeOut(tween(200)) + scaleOut(targetScale = 1.04f, animationSpec = tween(200)),
     modifier = modifier,
   ) {
     Box(
