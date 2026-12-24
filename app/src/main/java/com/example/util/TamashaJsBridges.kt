@@ -113,4 +113,24 @@ object TamashaWebScripts {
       }
     })();
   """
+
+  /**
+   * Injects a global stylesheet hiding both document and nested-container scrollbars
+   * while keeping scrolling gestures fully functional.
+   */
+  const val HIDE_SCROLLBARS_JS = """
+    (function() {
+      var id = '__tamasha_hide_scrollbars';
+      if (document.getElementById(id)) return;
+      var style = document.createElement('style');
+      style.id = id;
+      style.type = 'text/css';
+      style.textContent =
+        'html, body, * { scrollbar-width: none !important; -ms-overflow-style: none !important; }' +
+        'html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar {' +
+        ' display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }';
+      var parent = document.head || document.documentElement;
+      if (parent) parent.appendChild(style);
+    })();
+  """
 }

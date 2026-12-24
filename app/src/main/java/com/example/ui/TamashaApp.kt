@@ -86,7 +86,6 @@ import com.example.ui.components.ObservableWebView
 import com.example.ui.components.OfflineErrorScreen
 import com.example.ui.components.PullRefreshIndicatorOverlay
 import com.example.ui.components.SplashOverlay
-import com.example.ui.components.UploadChooserSheet
 import com.example.util.FileUploadHelper
 import com.example.util.NetworkMonitor
 import com.example.util.TamashaDownloadBridge
@@ -553,6 +552,12 @@ fun TamashaApp(
                   ViewGroup.LayoutParams.MATCH_PARENT,
                 )
 
+              isVerticalScrollBarEnabled = false
+              isHorizontalScrollBarEnabled = false
+              isScrollbarFadingEnabled = false
+              scrollBarSize = 0
+              overScrollMode = View.OVER_SCROLL_NEVER
+
               settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -719,9 +724,15 @@ fun TamashaApp(
                     viewModel.onPageStarted(url)
                   }
 
+                  override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
+                  }
+
                   override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     pullFraction = 0f
+                    view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
                     val trusted = isTrustedTamashaUrl(url)
                     currentPageTrusted.set(trusted)
                     if (trusted) {
@@ -786,14 +797,34 @@ fun TamashaApp(
 
                     if (isCaptureEnabled && FileUploadHelper.acceptsImages(acceptTypes)) {
                       requestCameraAndRun { launchCameraCapture() }
+                    } else if (FileUploadHelper.canUsePhotoPicker(acceptTypes)) {
+                      val mediaType = FileUploadHelper.resolvePhotoPickerMediaType(acceptTypes)
+                      val pickerRequest = PickVisualMediaRequest(mediaType)
+                      val mimeTypes = FileUploadHelper.resolveMimeTypes(acceptTypes)
+                      try {
+                        if (isMultiple) {
+                          multiPhotoPickerLauncher.launch(pickerRequest)
+                        } else {
+                          singlePhotoPickerLauncher.launch(pickerRequest)
+                        }
+                      } catch (_: Exception) {
+                        runCatching {
+                          if (isMultiple) {
+                            multiDocPickerLauncher.launch(mimeTypes)
+                          } else {
+                            singleDocPickerLauncher.launch(mimeTypes)
+                          }
+                        }.onFailure { finishFileChooser(null) }
+                      }
                     } else {
-                      viewModel.onShowFileChooser(
-                        FileChooserRequest(
-                          acceptTypes = acceptTypes,
-                          isMultiple = isMultiple,
-                          isCaptureEnabled = isCaptureEnabled,
-                        )
-                      )
+                      val mimeTypes = FileUploadHelper.resolveMimeTypes(acceptTypes)
+                      runCatching {
+                        if (isMultiple) {
+                          multiDocPickerLauncher.launch(mimeTypes)
+                        } else {
+                          singleDocPickerLauncher.launch(mimeTypes)
+                        }
+                      }.onFailure { finishFileChooser(null) }
                     }
                     return true
                   }
@@ -927,40 +958,6 @@ fun TamashaApp(
 
     // Animated brand splash screen overlay
     SplashOverlay(visible = uiState.isSplashVisible)
-
-    // File upload chooser modal bottom sheet
-    uiState.fileChooserRequest?.let { request ->
-      val showCamera = FileUploadHelper.acceptsImages(request.acceptTypes)
-      val showPhotoPicker = FileUploadHelper.canUsePhotoPicker(request.acceptTypes)
-      UploadChooserSheet(
-        showCameraOption = showCamera,
-        showPhotoPickerOption = showPhotoPicker,
-        onSelectCamera = {
-          viewModel.onDismissFileChooser()
-          requestCameraAndRun { launchCameraCapture() }
-        },
-        onSelectGallery = {
-          viewModel.onDismissFileChooser()
-          val mediaType = FileUploadHelper.resolvePhotoPickerMediaType(request.acceptTypes)
-          val pickerRequest = PickVisualMediaRequest(mediaType)
-          if (request.isMultiple) {
-            multiPhotoPickerLauncher.launch(pickerRequest)
-          } else {
-            singlePhotoPickerLauncher.launch(pickerRequest)
-          }
-        },
-        onSelectFiles = {
-          viewModel.onDismissFileChooser()
-          val mimeTypes = FileUploadHelper.resolveMimeTypes(request.acceptTypes)
-          if (request.isMultiple) {
-            multiDocPickerLauncher.launch(mimeTypes)
-          } else {
-            singleDocPickerLauncher.launch(mimeTypes)
-          }
-        },
-        onDismiss = { finishFileChooser(null) },
-      )
-    }
 
     // Camera permission rationale dialog
     if (uiState.showCameraRationaleDialog) {

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Tamasha"
+rootProject.name = "YouSeries"
 
 include(":app")
