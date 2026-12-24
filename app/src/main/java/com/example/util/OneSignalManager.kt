@@ -50,9 +50,13 @@ object OneSignalManager {
       }
     )
 
-    // Opt in silently only when the user has already granted notification permission
+    // Opt in silently only when permission is granted and not already opted in
     if (TamashaNotificationHelper.hasNotificationPermission(context)) {
-      runCatching { OneSignal.User.pushSubscription.optIn() }
+      runCatching {
+        if (!OneSignal.User.pushSubscription.optedIn) {
+          OneSignal.User.pushSubscription.optIn()
+        }
+      }
     }
   }
 
@@ -69,7 +73,11 @@ object OneSignalManager {
 
   fun onNotificationPermissionGranted() {
     if (!initialized.get()) return
-    runCatching { OneSignal.User.pushSubscription.optIn() }
+    runCatching {
+      if (!OneSignal.User.pushSubscription.optedIn) {
+        OneSignal.User.pushSubscription.optIn()
+      }
+    }
   }
 
   fun consumeDeepLinkUrl() {

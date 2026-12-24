@@ -145,6 +145,7 @@ fun TamashaApp(
   val cameraDeniedMsg = stringResource(id = R.string.camera_permission_denied_snackbar)
   val cameraSettingsAction = stringResource(id = R.string.camera_permission_settings)
   val cameraUnavailableMsg = stringResource(id = R.string.camera_unavailable_snackbar)
+  val micDeniedMsg = stringResource(id = R.string.mic_permission_denied_snackbar)
   val externalAppErrorMsg = stringResource(id = R.string.external_app_error)
   val downloadFailedMsg = stringResource(id = R.string.download_failed_snackbar)
   val downloadNoViewerMsg = stringResource(id = R.string.download_no_viewer_snackbar)
@@ -267,6 +268,66 @@ fun TamashaApp(
           finishFileChooser(null)
         }
         showCameraDeniedSnackbar()
+      }
+    }
+
+  val webMediaPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+      val req = pendingWebPermissionRequest
+      pendingWebPermissionRequest = null
+      if (req == null) return@rememberLauncherForActivityResult
+
+      val grantedResources = mutableListOf<String>()
+      var deniedAudio = false
+      var deniedCamera = false
+
+      if (req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+        val audioGranted =
+          results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+              PackageManager.PERMISSION_GRANTED
+        if (audioGranted) {
+          grantedResources.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        } else {
+          deniedAudio = true
+        }
+      }
+
+      if (req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+        val cameraGranted =
+          results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+              PackageManager.PERMISSION_GRANTED
+        if (cameraGranted) {
+          grantedResources.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        } else {
+          deniedCamera = true
+        }
+      }
+
+      if (grantedResources.isNotEmpty()) {
+        req.grant(grantedResources.toTypedArray())
+      } else {
+        req.deny()
+      }
+
+      if (deniedAudio || deniedCamera) {
+        val message = if (deniedAudio && !deniedCamera) micDeniedMsg else cameraDeniedMsg
+        scope.launch {
+          val result =
+            snackbarHostState.showSnackbar(
+              message = message,
+              actionLabel = cameraSettingsAction,
+              duration = SnackbarDuration.Long,
+            )
+          if (result == SnackbarResult.ActionPerformed) {
+            val intent =
+              Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+              }
+            runCatching { context.startActivity(intent) }
+          }
+        }
       }
     }
 
@@ -767,6 +828,7 @@ fun TamashaApp(
                   override fun onPageCommitVisible(view: WebView?, url: String?) {
                     super.onPageCommitVisible(view, url)
                     view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
+                    view?.evaluateJavascript(TamashaWebScripts.DISABLE_TEXT_SELECTION_JS, null)
                     if (isTrustedTamashaUrl(url)) {
                       view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
                     }
@@ -776,6 +838,7 @@ fun TamashaApp(
                     super.onPageFinished(view, url)
                     pullFraction = 0f
                     view?.evaluateJavascript(TamashaWebScripts.HIDE_SCROLLBARS_JS, null)
+                    view?.evaluateJavascript(TamashaWebScripts.DISABLE_TEXT_SELECTION_JS, null)
                     val trusted = isTrustedTamashaUrl(url)
                     currentPageTrusted.set(trusted)
                     if (trusted) {
@@ -880,24 +943,54 @@ fun TamashaApp(
                       originHost == WebViewViewModel.ALLOWED_HOST_SUFFIX ||
                         originHost.endsWith(".${WebViewViewModel.ALLOWED_HOST_SUFFIX}")
 
+                    val wantsAudio =
+                      request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                     val wantsVideo =
                       request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
 
-                    if (!isTrustedOrigin || !wantsVideo) {
+                    if (!isTrustedOrigin || (!wantsAudio && !wantsVideo)) {
                       request.deny()
                       return
                     }
 
-                    val hasCameraPermission =
-                      ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
-                        PackageManager.PERMISSION_GRANTED
+                    val missingPermissions = mutableListOf<String>()
+                    val immediatelyGrantedResources = mutableListOf<String>()
 
-                    if (hasCameraPermission) {
-                      request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                    if (wantsAudio) {
+                      val hasAudio =
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
+                          PackageManager.PERMISSION_GRANTED
+                      if (hasAudio) {
+                        immediatelyGrantedResources.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                      } else {
+                        missingPermissions.add(Manifest.permission.RECORD_AUDIO)
+                      }
+                    }
+
+                    if (wantsVideo) {
+                      val hasCamera =
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
+                          PackageManager.PERMISSION_GRANTED
+                      if (hasCamera) {
+                        immediatelyGrantedResources.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+                      } else {
+                        missingPermissions.add(Manifest.permission.CAMERA)
+                      }
+                    }
+
+                    if (missingPermissions.isEmpty()) {
+                      request.grant(immediatelyGrantedResources.toTypedArray())
                     } else {
                       pendingWebPermissionRequest?.deny()
                       pendingWebPermissionRequest = request
-                      viewModel.onShowCameraRationale(true)
+                      webMediaPermissionLauncher.launch(missingPermissions.toTypedArray())
+                    }
+                  }
+
+                  override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                    super.onPermissionRequestCanceled(request)
+                    if (pendingWebPermissionRequest == request) {
+                      pendingWebPermissionRequest = null
                     }
                   }
 

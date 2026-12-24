@@ -166,6 +166,48 @@ object TamashaWebScripts {
   """
 
   /**
+   * Disables native text selection handles and the Copy / Select All / Web Search popup
+   * on non-editable page content while keeping chat inputs and textareas fully usable.
+   */
+  const val DISABLE_TEXT_SELECTION_JS = """
+    (function() {
+      var id = '__tamasha_disable_selection';
+      if (!document.getElementById(id)) {
+        var style = document.createElement('style');
+        style.id = id;
+        style.type = 'text/css';
+        style.textContent =
+          'html, body, * {' +
+          ' -webkit-user-select: none !important;' +
+          ' user-select: none !important;' +
+          ' -webkit-touch-callout: none !important; }' +
+          'input, textarea, [contenteditable="true"], [contenteditable=""] {' +
+          ' -webkit-user-select: text !important;' +
+          ' user-select: text !important;' +
+          ' -webkit-touch-callout: default !important; }';
+        var parent = document.head || document.documentElement;
+        if (parent) parent.appendChild(style);
+      }
+      if (window.__tamashaSelectionBlocked) return;
+      window.__tamashaSelectionBlocked = true;
+      var isEditable = function(node) {
+        if (!node || !node.closest) return false;
+        return Boolean(node.closest('input, textarea, [contenteditable="true"], [contenteditable=""]'));
+      };
+      document.addEventListener('selectstart', function(e) {
+        if (!isEditable(e.target)) {
+          e.preventDefault();
+        }
+      }, true);
+      document.addEventListener('contextmenu', function(e) {
+        if (!isEditable(e.target)) {
+          e.preventDefault();
+        }
+      }, true);
+    })();
+  """
+
+  /**
    * Exposes window.median.onesignal.{login, logout, register} and
    * window.median.onesignal.externalUserId.{set, remove} so the existing website
    * integrates directly with OneSignal Android SDK v5 without website changes.
