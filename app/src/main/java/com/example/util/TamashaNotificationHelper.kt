@@ -74,7 +74,7 @@ object TamashaNotificationHelper {
     val scheme = parsed.scheme?.lowercase()
     val host = parsed.host?.lowercase().orEmpty()
     val isTrusted =
-      (scheme == "https" || scheme == "http") &&
+      scheme == "https" &&
         (host == WebViewViewModel.ALLOWED_HOST_SUFFIX ||
           host.endsWith(".${WebViewViewModel.ALLOWED_HOST_SUFFIX}"))
     return if (isTrusted) candidate else WebViewViewModel.HOME_URL
@@ -96,10 +96,11 @@ object TamashaNotificationHelper {
         putExtra(EXTRA_TARGET_URL, safeUrl)
       }
 
+    val notificationId = notificationIdCounter.incrementAndGet()
     val pendingIntent =
       PendingIntent.getActivity(
         context,
-        notificationIdCounter.get(),
+        notificationId,
         tapIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
@@ -117,7 +118,7 @@ object TamashaNotificationHelper {
         .build()
 
     return try {
-      NotificationManagerCompat.from(context).notify(notificationIdCounter.incrementAndGet(), notification)
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
       true
     } catch (_: SecurityException) {
       false
@@ -145,10 +146,11 @@ object TamashaNotificationHelper {
         }
       }
 
+    val notificationId = notificationIdCounter.incrementAndGet()
     val pendingIntent =
       PendingIntent.getActivity(
         context,
-        notificationIdCounter.get(),
+        notificationId,
         openIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
@@ -164,7 +166,7 @@ object TamashaNotificationHelper {
         .build()
 
     try {
-      NotificationManagerCompat.from(context).notify(notificationIdCounter.incrementAndGet(), notification)
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
     } catch (_: SecurityException) {
       // Permission revoked concurrently
     }

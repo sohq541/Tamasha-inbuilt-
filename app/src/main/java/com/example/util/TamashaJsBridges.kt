@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import org.json.JSONObject
 
 /**
  * Exposes native Android notification capabilities to trusted tamasha.qd.je pages
@@ -11,26 +12,30 @@ import android.webkit.JavascriptInterface
  */
 class TamashaNotificationBridge(
   private val context: Context,
+  private val bridgeToken: String,
   private val isCurrentPageTrusted: () -> Boolean,
   private val onRequestPermission: () -> Unit,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
 
+  private fun isAuthorized(token: String?): Boolean =
+    token == bridgeToken && isCurrentPageTrusted()
+
   @JavascriptInterface
-  fun isPermissionGranted(): Boolean {
-    if (!isCurrentPageTrusted()) return false
+  fun isPermissionGranted(token: String?): Boolean {
+    if (!isAuthorized(token)) return false
     return TamashaNotificationHelper.hasNotificationPermission(context)
   }
 
   @JavascriptInterface
-  fun requestPermission() {
-    if (!isCurrentPageTrusted()) return
+  fun requestPermission(token: String?) {
+    if (!isAuthorized(token)) return
     mainHandler.post { onRequestPermission() }
   }
 
   @JavascriptInterface
-  fun showNotification(title: String?, body: String?, targetUrl: String?): Boolean {
-    if (!isCurrentPageTrusted()) return false
+  fun showNotification(token: String?, title: String?, body: String?, targetUrl: String?): Boolean {
+    if (!isAuthorized(token)) return false
     val safeTitle = title?.take(120).orEmpty()
     val safeBody = body?.take(500).orEmpty()
     return TamashaNotificationHelper.showUpdateNotification(
@@ -46,14 +51,20 @@ class TamashaNotificationBridge(
  * Receives base64-encoded blob:/data: download payloads converted in JS by the trusted page.
  */
 class TamashaDownloadBridge(
+  private val bridgeToken: String,
   private val isCurrentPageTrusted: () -> Boolean,
   private val onBase64Download: (base64: String, fileName: String?, mimeType: String?) -> Unit,
+  private val onDownloadRejected: () -> Unit,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
 
   @JavascriptInterface
-  fun saveBase64(base64Data: String?, fileName: String?, mimeType: String?) {
-    if (!isCurrentPageTrusted() || base64Data.isNullOrBlank()) return
+  fun saveBase64(token: String?, base64Data: String?, fileName: String?, mimeType: String?) {
+    if (token != bridgeToken || !isCurrentPageTrusted() || base64Data.isNullOrBlank()) return
+    if (base64Data.length > TamashaDownloadHelper.MAX_BASE64_CHAR_LENGTH) {
+      mainHandler.post { onDownloadRejected() }
+      return
+    }
     mainHandler.post { onBase64Download(base64Data, fileName, mimeType) }
   }
 }
@@ -62,14 +73,18 @@ class TamashaDownloadBridge(
  * Handles median.onesignal calls invoked by https://www.tamasha.qd.je/ without modifying the site.
  */
 class MedianOneSignalBridge(
+  private val bridgeToken: String,
   private val isCurrentPageTrusted: () -> Boolean,
   private val onRegister: () -> Unit,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
 
+  private fun isAuthorized(token: String?): Boolean =
+    token == bridgeToken && isCurrentPageTrusted()
+
   @JavascriptInterface
-  fun login(externalId: String?) {
-    if (!isCurrentPageTrusted()) return
+  fun login(token: String?, externalId: String?) {
+    if (!isAuthorized(token)) return
     val cleanId = externalId?.trim().orEmpty()
     if (cleanId.isNotEmpty()) {
       OneSignalManager.login(cleanId)
@@ -77,14 +92,14 @@ class MedianOneSignalBridge(
   }
 
   @JavascriptInterface
-  fun logout() {
-    if (!isCurrentPageTrusted()) return
+  fun logout(token: String?) {
+    if (!isAuthorized(token)) return
     OneSignalManager.logout()
   }
 
   @JavascriptInterface
-  fun register() {
-    if (!isCurrentPageTrusted()) return
+  fun register(token: String?) {
+    if (!isAuthorized(token)) return
     mainHandler.post { onRegister() }
   }
 }
@@ -94,14 +109,15 @@ class MedianOneSignalBridge(
  * navigation bar, and WebView surface so the app blends seamlessly edge-to-edge.
  */
 class YouSeriesNativeUIBridge(
+  private val bridgeToken: String,
   private val isCurrentPageTrusted: () -> Boolean,
   private val onThemeColorDetected: (argb: Int, isDark: Boolean) -> Unit,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
 
   @JavascriptInterface
-  fun reportSurfaceColor(r: Int, g: Int, b: Int) {
-    if (!isCurrentPageTrusted()) return
+  fun reportSurfaceColor(token: String?, r: Int, g: Int, b: Int) {
+    if (token != bridgeToken || !isCurrentPageTrusted()) return
     val cr = r.coerceIn(0, 255)
     val cg = g.coerceIn(0, 255)
     val cb = b.coerceIn(0, 255)
@@ -118,29 +134,32 @@ object TamashaWebScripts {
    * 1. Polyfill standard window.Notification onto the native Android Notification bridge.
    * 2. Provide helper conversion for blob: downloads triggered via <a download> or DownloadListener.
    */
-  const val TRUSTED_BRIDGE_BOOTSTRAP_JS = """
+  fun buildTrustedBridgeBootstrapJs(bridgeToken: String): String {
+    val quotedToken = JSONObject.quote(bridgeToken)
+    return """
     (function() {
       if (window.__tamashaNativeBridged) return;
       window.__tamashaNativeBridged = true;
+      var _token = $quotedToken;
 
       if (window.TamashaNotifications) {
         function NativeNotification(title, options) {
           var opts = options || {};
           var body = opts.body || '';
           var url = (opts.data && opts.data.url) ? opts.data.url : window.location.href;
-          window.TamashaNotifications.showNotification(String(title || ''), String(body), String(url));
+          window.TamashaNotifications.showNotification(_token, String(title || ''), String(body), String(url));
           this.title = title;
           this.body = body;
           this.close = function() {};
         }
         Object.defineProperty(NativeNotification, 'permission', {
           get: function() {
-            return window.TamashaNotifications.isPermissionGranted() ? 'granted' : 'default';
+            return window.TamashaNotifications.isPermissionGranted(_token) ? 'granted' : 'default';
           }
         });
         NativeNotification.requestPermission = function(cb) {
-          window.TamashaNotifications.requestPermission();
-          var status = window.TamashaNotifications.isPermissionGranted() ? 'granted' : 'default';
+          window.TamashaNotifications.requestPermission(_token);
+          var status = window.TamashaNotifications.isPermissionGranted(_token) ? 'granted' : 'default';
           if (typeof cb === 'function') cb(status);
           return Promise.resolve(status);
         };
@@ -155,6 +174,7 @@ object TamashaWebScripts {
               var reader = new FileReader();
               reader.onloadend = function() {
                 window.TamashaDownloader.saveBase64(
+                  _token,
                   reader.result || '',
                   suggestedName || '',
                   mimeType || blob.type || ''
@@ -167,6 +187,7 @@ object TamashaWebScripts {
       }
     })();
   """
+  }
 
   /**
    * Injects a global stylesheet hiding both document and nested-container scrollbars
@@ -235,11 +256,14 @@ object TamashaWebScripts {
    * window.median.onesignal.externalUserId.{set, remove} so the existing website
    * integrates directly with OneSignal Android SDK v5 without website changes.
    */
-  const val MEDIAN_ONESIGNAL_BRIDGE_JS = """
+  fun buildMedianOneSignalBridgeJs(bridgeToken: String): String {
+    val quotedToken = JSONObject.quote(bridgeToken)
+    return """
     (function() {
       window.median = window.median || {};
       if (!window.MedianOneSignalBridge) return;
       if (window.median.onesignal && window.median.onesignal.__youSeriesBridged) return;
+      var _token = $quotedToken;
       var loginFn = function(externalId) {
         var id = '';
         if (typeof externalId === 'string' || typeof externalId === 'number') {
@@ -247,11 +271,11 @@ object TamashaWebScripts {
         } else if (externalId && typeof externalId === 'object') {
           id = String(externalId.externalId || externalId.id || '');
         }
-        window.MedianOneSignalBridge.login(id);
+        window.MedianOneSignalBridge.login(_token, id);
         return Promise.resolve();
       };
       var logoutFn = function() {
-        window.MedianOneSignalBridge.logout();
+        window.MedianOneSignalBridge.logout(_token);
         return Promise.resolve();
       };
       window.median.onesignal = {
@@ -259,7 +283,7 @@ object TamashaWebScripts {
         login: loginFn,
         logout: logoutFn,
         register: function() {
-          window.MedianOneSignalBridge.register();
+          window.MedianOneSignalBridge.register(_token);
           return Promise.resolve();
         },
         externalUserId: {
@@ -276,14 +300,18 @@ object TamashaWebScripts {
       };
     })();
   """
+  }
 
   /**
    * Makes the web UI feel native like Instagram: locks mobile viewport (no accidental zoom),
    * kills gray/blue tap highlight boxes, disables ghost image dragging, removes 300ms click delay,
    * and syncs live dark/light surface color to Android system bars.
    */
-  const val NATIVE_INSTAGRAM_POLISH_JS = """
+  fun buildNativeInstagramPolishJs(bridgeToken: String): String {
+    val quotedToken = JSONObject.quote(bridgeToken)
+    return """
     (function() {
+      var _token = $quotedToken;
       // 1. Lock viewport like a native app (no accidental pinch/double-tap zoom)
       var vp = document.querySelector('meta[name="viewport"]');
       if (!vp && document.head) {
@@ -361,7 +389,7 @@ object TamashaWebScripts {
           var key = rgb.join(',');
           if (key === lastReported) return;
           lastReported = key;
-          window.YouSeriesNativeUI.reportSurfaceColor(rgb[0], rgb[1], rgb[2]);
+          window.YouSeriesNativeUI.reportSurfaceColor(_token, rgb[0], rgb[1], rgb[2]);
         } catch (e) {}
       };
       syncThemeColor();
@@ -386,18 +414,19 @@ object TamashaWebScripts {
       }
     })();
   """
+  }
 
-  val COMBINED_UI_POLISH_JS: String =
-    HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS + "\n" + NATIVE_INSTAGRAM_POLISH_JS
+  fun buildCombinedUiPolishJs(bridgeToken: String): String =
+    HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS + "\n" + buildNativeInstagramPolishJs(bridgeToken)
 
-  val COMBINED_TRUSTED_BOOTSTRAP_JS: String =
+  fun buildCombinedTrustedBootstrapJs(bridgeToken: String): String =
     HIDE_SCROLLBARS_JS +
       "\n" +
       DISABLE_TEXT_SELECTION_JS +
       "\n" +
-      NATIVE_INSTAGRAM_POLISH_JS +
+      buildNativeInstagramPolishJs(bridgeToken) +
       "\n" +
-      MEDIAN_ONESIGNAL_BRIDGE_JS +
+      buildMedianOneSignalBridgeJs(bridgeToken) +
       "\n" +
-      TRUSTED_BRIDGE_BOOTSTRAP_JS
+      buildTrustedBridgeBootstrapJs(bridgeToken)
 }

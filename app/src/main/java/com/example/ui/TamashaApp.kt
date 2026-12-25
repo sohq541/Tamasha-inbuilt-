@@ -95,6 +95,7 @@ import com.example.util.TamashaNotificationBridge
 import com.example.util.TamashaNotificationHelper
 import com.example.util.TamashaWebScripts
 import com.example.util.YouSeriesNativeUIBridge
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -150,6 +151,7 @@ fun TamashaApp(
   var pendingDownloadAction by remember { mutableStateOf<(() -> Unit)?>(null) }
   val activeDownloadIds = remember { mutableSetOf<Long>() }
   val currentPageTrusted = remember { AtomicBoolean(true) }
+  val bridgeToken = remember { UUID.randomUUID().toString() }
 
   // Fullscreen HTML5 video view support
   var customFullscreenView by remember { mutableStateOf<View?>(null) }
@@ -679,6 +681,7 @@ fun TamashaApp(
               addJavascriptInterface(
                 TamashaNotificationBridge(
                   context = ctx,
+                  bridgeToken = bridgeToken,
                   isCurrentPageTrusted = { currentPageTrusted.get() },
                   onRequestPermission = {
                     requestNotificationPermissionIfNeeded(showRationaleFirst = true)
@@ -689,9 +692,13 @@ fun TamashaApp(
 
               addJavascriptInterface(
                 TamashaDownloadBridge(
+                  bridgeToken = bridgeToken,
                   isCurrentPageTrusted = { currentPageTrusted.get() },
                   onBase64Download = { base64, name, mime ->
                     handleBase64Download(base64, name, mime)
+                  },
+                  onDownloadRejected = {
+                    scope.launch { snackbarHostState.showSnackbar(downloadFailedMsg) }
                   },
                 ),
                 "TamashaDownloader",
@@ -699,6 +706,7 @@ fun TamashaApp(
 
               addJavascriptInterface(
                 MedianOneSignalBridge(
+                  bridgeToken = bridgeToken,
                   isCurrentPageTrusted = { currentPageTrusted.get() },
                   onRegister = {
                     if (
@@ -716,6 +724,7 @@ fun TamashaApp(
 
               addJavascriptInterface(
                 YouSeriesNativeUIBridge(
+                  bridgeToken = bridgeToken,
                   isCurrentPageTrusted = { currentPageTrusted.get() },
                   onThemeColorDetected = { argb, isDark ->
                     siteSurfaceColor = Color(argb)
@@ -829,7 +838,10 @@ fun TamashaApp(
                     val trusted = isTrustedTamashaUrl(url)
                     currentPageTrusted.set(trusted)
                     if (trusted) {
-                      view?.evaluateJavascript(TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS, null)
+                      view?.evaluateJavascript(
+                        TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken),
+                        null,
+                      )
                     }
                     viewModel.onPageStarted(url)
                   }
@@ -840,11 +852,11 @@ fun TamashaApp(
                     val trusted = isTrustedTamashaUrl(url)
                     val script =
                       if (trusted) {
-                        TamashaWebScripts.COMBINED_UI_POLISH_JS +
+                        TamashaWebScripts.buildCombinedUiPolishJs(bridgeToken) +
                           "\n" +
-                          TamashaWebScripts.MEDIAN_ONESIGNAL_BRIDGE_JS
+                          TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken)
                       } else {
-                        TamashaWebScripts.COMBINED_UI_POLISH_JS
+                        TamashaWebScripts.buildCombinedUiPolishJs(bridgeToken)
                       }
                     view?.evaluateJavascript(script, null)
                   }
@@ -855,9 +867,9 @@ fun TamashaApp(
                     currentPageTrusted.set(trusted)
                     val script =
                       if (trusted) {
-                        TamashaWebScripts.COMBINED_TRUSTED_BOOTSTRAP_JS
+                        TamashaWebScripts.buildCombinedTrustedBootstrapJs(bridgeToken)
                       } else {
-                        TamashaWebScripts.COMBINED_UI_POLISH_JS
+                        TamashaWebScripts.buildCombinedUiPolishJs(bridgeToken)
                       }
                     view?.evaluateJavascript(script, null)
                     viewModel.onPageFinished(url, view?.canGoBack() == true)

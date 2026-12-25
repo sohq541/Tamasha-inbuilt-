@@ -29,7 +29,9 @@ data class DownloadCompletionResult(
 )
 
 object TamashaDownloadHelper {
-  private const val MAX_BASE64_BYTES = 25 * 1024 * 1024
+  const val MAX_BASE64_BYTES = 25 * 1024 * 1024
+  // ~4/3 expansion plus minor whitespace/data-URI header overhead
+  const val MAX_BASE64_CHAR_LENGTH = 34 * 1024 * 1024
 
   fun enqueueHttpDownload(
     context: Context,
@@ -122,6 +124,9 @@ object TamashaDownloadHelper {
         ?: "tamasha_download_${System.currentTimeMillis()}${extension?.let { ".$it" }.orEmpty()}"
     val fileName = sanitizeFileName(rawName)
 
+    if (base64Data.length > MAX_BASE64_CHAR_LENGTH) {
+      return DownloadCompletionResult(fileName, null, resolvedMime, success = false)
+    }
     val pureBase64 = base64Data.substringAfter(",", missingDelimiterValue = base64Data).trim()
     val bytes =
       try {
@@ -169,7 +174,16 @@ object TamashaDownloadHelper {
       values.clear()
       values.put(MediaStore.Downloads.IS_PENDING, 0)
       resolver.update(uri, values, null, null)
-      DownloadCompletionResult(fileName = fileName, uri = uri, mimeType = mimeType, success = true)
+      val actualDisplayName =
+        resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        } ?: fileName
+      DownloadCompletionResult(
+        fileName = actualDisplayName,
+        uri = uri,
+        mimeType = mimeType,
+        success = true,
+      )
     } catch (_: Exception) {
       resolver.delete(uri, null, null)
       DownloadCompletionResult(fileName, null, mimeType, success = false)

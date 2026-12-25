@@ -233,8 +233,6 @@ class WebViewViewModel : ViewModel() {
       setOf(
         -2, // ERROR_HOST_LOOKUP
         -6, // ERROR_CONNECT
-        -8, // ERROR_TIMEOUT
-        -11, // ERROR_FAILED_SSL_HANDSHAKE handled carefully only if disconnected
       )
   }
 }

@@ -49,15 +49,6 @@ object OneSignalManager {
         }
       }
     )
-
-    // Opt in silently only when permission is granted and not already opted in
-    if (TamashaNotificationHelper.hasNotificationPermission(context)) {
-      runCatching {
-        if (!OneSignal.User.pushSubscription.optedIn) {
-          OneSignal.User.pushSubscription.optIn()
-        }
-      }
-    }
   }
 
   fun login(externalId: String) {
