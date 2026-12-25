@@ -68,4 +68,40 @@ class TamashaSecurityAndHelperTest {
     assertFalse(sanitized.contains("?"))
     assertTrue(sanitized.endsWith(".mp4"))
   }
+
+  @Test
+  fun isFilmDownloadUrl_matchesOnlyFilmDownloadEndpoints() {
+    assertTrue(
+      TamashaDownloadHelper.isFilmDownloadUrl("https://www.tamasha.qd.je/api/films/abc123/download")
+    )
+    assertTrue(
+      TamashaDownloadHelper.isFilmDownloadUrl("https://www.tamasha.qd.je/api/films/99/download?v=1")
+    )
+    assertFalse(
+      TamashaDownloadHelper.isFilmDownloadUrl("https://www.tamasha.qd.je/api/films/abc123")
+    )
+    assertFalse(
+      TamashaDownloadHelper.isFilmDownloadUrl("https://www.tamasha.qd.je/uploads/photo.jpg")
+    )
+  }
+
+  @Test
+  fun extractUsernameFromFileName_parsesExpectedPatterns() {
+    assertEquals(
+      "nehajatwani",
+      TamashaDownloadHelper.extractUsernameFromFileName("YouSeries-nehajatwani-98432.mp4"),
+    )
+    assertEquals(
+      "sohail-parvez",
+      TamashaDownloadHelper.extractUsernameFromFileName("YouSeries-sohail-parvez-xyz123.mp4"),
+    )
+    assertEquals(
+      "youseries",
+      TamashaDownloadHelper.extractUsernameFromFileName("random_video.mp4"),
+    )
+    assertEquals(
+      "youseries",
+      TamashaDownloadHelper.extractUsernameFromFileName(null),
+    )
+  }
 }

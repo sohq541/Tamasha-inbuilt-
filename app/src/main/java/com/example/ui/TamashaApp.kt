@@ -29,6 +29,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -94,6 +95,7 @@ import com.example.util.TamashaDownloadHelper
 import com.example.util.TamashaNotificationBridge
 import com.example.util.TamashaNotificationHelper
 import com.example.util.TamashaWebScripts
+import com.example.util.VideoWatermarkProcessor
 import com.example.util.YouSeriesNativeUIBridge
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -740,26 +742,84 @@ fun TamashaApp(
                   when (parsed.scheme?.lowercase()) {
                     "http",
                     "https" -> {
+                      val pageReferer = this.url
                       runWithLegacyStoragePermission {
                         requestNotificationPermissionIfNeeded(showRationaleFirst = false)
-                        val started =
-                          TamashaDownloadHelper.enqueueHttpDownload(
-                            context = ctx,
-                            url = url,
-                            userAgent = userAgent,
-                            contentDisposition = contentDisposition,
-                            mimeType = mimeType,
-                            referer = this.url,
-                          )
-                        if (started != null) {
-                          activeDownloadIds.add(started.downloadId)
+                        if (TamashaDownloadHelper.isFilmDownloadUrl(url)) {
                           scope.launch {
-                            snackbarHostState.showSnackbar(
-                              ctx.getString(R.string.download_started_snackbar, started.fileName)
-                            )
+                            Toast.makeText(
+                                ctx,
+                                ctx.getString(R.string.video_watermark_downloading),
+                                Toast.LENGTH_SHORT,
+                              )
+                              .show()
+                            val outcome =
+                              VideoWatermarkProcessor.downloadWatermarkAndSave(
+                                context = ctx,
+                                url = url,
+                                userAgent = userAgent,
+                                contentDisposition = contentDisposition,
+                                mimeType = mimeType,
+                                referer = pageReferer,
+                                isTrustedHost = { isTrustedTamashaUrl(it) },
+                                onProcessingStarted = {
+                                  scope.launch {
+                                    Toast.makeText(
+                                        ctx,
+                                        ctx.getString(R.string.video_watermark_processing),
+                                        Toast.LENGTH_SHORT,
+                                      )
+                                      .show()
+                                  }
+                                },
+                              )
+                            if (outcome != null && outcome.result.success) {
+                              val res = outcome.result
+                              TamashaNotificationHelper.showDownloadCompleteNotification(
+                                context = ctx,
+                                fileName = res.fileName,
+                                fileUri = res.uri,
+                                mimeType = res.mimeType,
+                                folderLabel = outcome.folderLabel,
+                              )
+                              val toastMsg =
+                                if (outcome.isWatermarked) {
+                                  ctx.getString(R.string.video_watermark_saved_toast)
+                                } else {
+                                  ctx.getString(R.string.video_watermark_fallback_toast)
+                                }
+                              Toast.makeText(ctx, toastMsg, Toast.LENGTH_LONG).show()
+                              showDownloadCompleteSnackbar(res.fileName, res.uri, res.mimeType)
+                            } else {
+                              Toast.makeText(
+                                  ctx,
+                                  ctx.getString(R.string.video_watermark_failed_toast),
+                                  Toast.LENGTH_LONG,
+                                )
+                                .show()
+                              snackbarHostState.showSnackbar(downloadFailedMsg)
+                            }
                           }
                         } else {
-                          scope.launch { snackbarHostState.showSnackbar(downloadFailedMsg) }
+                          val started =
+                            TamashaDownloadHelper.enqueueHttpDownload(
+                              context = ctx,
+                              url = url,
+                              userAgent = userAgent,
+                              contentDisposition = contentDisposition,
+                              mimeType = mimeType,
+                              referer = pageReferer,
+                            )
+                          if (started != null) {
+                            activeDownloadIds.add(started.downloadId)
+                            scope.launch {
+                              snackbarHostState.showSnackbar(
+                                ctx.getString(R.string.download_started_snackbar, started.fileName)
+                              )
+                            }
+                          } else {
+                            scope.launch { snackbarHostState.showSnackbar(downloadFailedMsg) }
+                          }
                         }
                       }
                     }

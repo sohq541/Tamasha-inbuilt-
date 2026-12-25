@@ -130,6 +130,7 @@ object TamashaNotificationHelper {
     fileName: String,
     fileUri: Uri?,
     mimeType: String?,
+    folderLabel: String = "Downloads",
   ) {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
@@ -159,7 +160,7 @@ object TamashaNotificationHelper {
       NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
         .setContentTitle(context.getString(R.string.download_notification_title))
-        .setContentText(context.getString(R.string.download_notification_body, fileName))
+        .setContentText(context.getString(R.string.download_notification_body, fileName, folderLabel))
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setAutoCancel(true)
         .setContentIntent(pendingIntent)

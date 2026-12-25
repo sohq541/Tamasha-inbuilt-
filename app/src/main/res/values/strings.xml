@@ -45,7 +45,12 @@
     <string name="download_failed_snackbar">Download failed. Please try again.</string>
     <string name="download_no_viewer_snackbar">File saved to Downloads, but no app can open it.</string>
     <string name="download_notification_title">Download complete</string>
-    <string name="download_notification_body">%1$s saved to Downloads</string>
+    <string name="download_notification_body">%1$s saved to %2$s</string>
+    <string name="video_watermark_downloading">Downloading video…</string>
+    <string name="video_watermark_processing">Adding YouSeries watermark…</string>
+    <string name="video_watermark_saved_toast">Video saved to Movies/YouSeries</string>
+    <string name="video_watermark_fallback_toast">Original video saved to Downloads/YouSeries</string>
+    <string name="video_watermark_failed_toast">Unable to download video. Please try again.</string>
 
     <string name="notification_channel_updates_name">Updates &amp; Alerts</string>
     <string name="notification_channel_updates_desc">Notifications and updates from YouSeries</string>

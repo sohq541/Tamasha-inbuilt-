@@ -239,6 +239,193 @@ object TamashaDownloadHelper {
     return cleaned.ifBlank { "tamasha_file_${System.currentTimeMillis()}" }.take(120)
   }
 
+  fun isFilmDownloadUrl(rawUrl: String): Boolean {
+    val lower = rawUrl.lowercase()
+    return lower.contains("/api/films/") && lower.contains("/download")
+  }
+
+  /**
+   * Extracts creator username from "YouSeries-<username>-<id>.mp4"
+   * (supports usernames containing hyphens).
+   */
+  fun extractUsernameFromFileName(fileName: String?): String {
+    if (fileName.isNullOrBlank()) return "youseries"
+    val cleanBase = fileName.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+    val match = Regex("^YouSeries-(.+)-[^-]+$", RegexOption.IGNORE_CASE).find(cleanBase)
+    val extracted = match?.groupValues?.getOrNull(1)?.trim()?.trimStart('@')
+    val sanitized = extracted?.replace(Regex("[^a-zA-Z0-9._\\-]"), "")?.take(40)
+    return if (!sanitized.isNullOrBlank()) sanitized else "youseries"
+  }
+
+  fun saveVideoFileToGallery(
+    context: Context,
+    sourceFile: File,
+    suggestedFileName: String,
+  ): DownloadCompletionResult {
+    val fileName = ensureMp4Extension(sanitizeFileName(suggestedFileName))
+    val mimeType = "video/mp4"
+    val relativePath = "${Environment.DIRECTORY_MOVIES}/YouSeries"
+
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      saveFileViaMediaStore(
+        context = context,
+        sourceFile = sourceFile,
+        collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        fileName = fileName,
+        mimeType = mimeType,
+        relativePath = relativePath,
+      )
+    } else {
+      saveFileViaLegacyDir(
+        context = context,
+        sourceFile = sourceFile,
+        parentPublicDir = Environment.DIRECTORY_MOVIES,
+        subDir = "YouSeries",
+        fileName = fileName,
+        mimeType = mimeType,
+      )
+    }
+  }
+
+  fun saveFallbackVideoToDownloads(
+    context: Context,
+    sourceFile: File,
+    suggestedFileName: String,
+  ): DownloadCompletionResult {
+    val fileName = ensureMp4Extension(sanitizeFileName(suggestedFileName))
+    val mimeType = "video/mp4"
+    val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/YouSeries"
+
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      saveFileViaMediaStore(
+        context = context,
+        sourceFile = sourceFile,
+        collectionUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+        fileName = fileName,
+        mimeType = mimeType,
+        relativePath = relativePath,
+      )
+    } else {
+      saveFileViaLegacyDir(
+        context = context,
+        sourceFile = sourceFile,
+        parentPublicDir = Environment.DIRECTORY_DOWNLOADS,
+        subDir = "YouSeries",
+        fileName = fileName,
+        mimeType = mimeType,
+      )
+    }
+  }
+
+  private fun ensureMp4Extension(name: String): String {
+    return if (name.lowercase().endsWith(".mp4")) name else "${name.substringBeforeLast('.')}.mp4"
+  }
+
+  private fun saveFileViaMediaStore(
+    context: Context,
+    sourceFile: File,
+    collectionUri: Uri,
+    fileName: String,
+    mimeType: String,
+    relativePath: String,
+  ): DownloadCompletionResult {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return DownloadCompletionResult(fileName, null, mimeType, success = false)
+    }
+    val resolver = context.contentResolver
+    val values =
+      ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+      }
+
+    val uri =
+      resolver.insert(collectionUri, values)
+        ?: return DownloadCompletionResult(fileName, null, mimeType, success = false)
+
+    return try {
+      resolver.openOutputStream(uri)?.use { out ->
+        sourceFile.inputStream().use { input -> input.copyTo(out, bufferSize = 64 * 1024) }
+      } ?: return DownloadCompletionResult(fileName, null, mimeType, success = false)
+
+      values.clear()
+      values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+      resolver.update(uri, values, null, null)
+
+      val actualDisplayName =
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        } ?: fileName
+
+      DownloadCompletionResult(
+        fileName = actualDisplayName,
+        uri = uri,
+        mimeType = mimeType,
+        success = true,
+      )
+    } catch (_: Exception) {
+      resolver.delete(uri, null, null)
+      DownloadCompletionResult(fileName, null, mimeType, success = false)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun saveFileViaLegacyDir(
+    context: Context,
+    sourceFile: File,
+    parentPublicDir: String,
+    subDir: String,
+    fileName: String,
+    mimeType: String,
+  ): DownloadCompletionResult {
+    return try {
+      val targetDir =
+        File(Environment.getExternalStoragePublicDirectory(parentPublicDir), subDir).apply {
+          mkdirs()
+        }
+      val targetFile = uniqueFileInDir(targetDir, fileName)
+      sourceFile.inputStream().use { input ->
+        FileOutputStream(targetFile).use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+      }
+      MediaScannerConnection.scanFile(
+        context,
+        arrayOf(targetFile.absolutePath),
+        arrayOf(mimeType),
+        null,
+      )
+      val uri =
+        runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+          }
+          .getOrNull()
+          ?: Uri.fromFile(targetFile)
+      DownloadCompletionResult(
+        fileName = targetFile.name,
+        uri = uri,
+        mimeType = mimeType,
+        success = true,
+      )
+    } catch (_: Exception) {
+      DownloadCompletionResult(fileName, null, mimeType, success = false)
+    }
+  }
+
+  private fun uniqueFileInDir(dir: File, fileName: String): File {
+    var candidate = File(dir, fileName)
+    if (!candidate.exists()) return candidate
+    val base = fileName.substringBeforeLast('.')
+    val ext = fileName.substringAfterLast('.', missingDelimiterValue = "")
+    var index = 1
+    while (candidate.exists() && index < 1000) {
+      val numbered = if (ext.isNotEmpty()) "$base ($index).$ext" else "$base ($index)"
+      candidate = File(dir, numbered)
+      index++
+    }
+    return candidate
+  }
+
   private fun guessMimeTypeFromFileName(fileName: String): String? {
     val ext = fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
     return if (ext.isNotEmpty()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
