@@ -51,6 +51,8 @@
     <string name="video_watermark_saved_toast">Video saved to Movies/YouSeries</string>
     <string name="video_watermark_fallback_toast">Original video saved to Downloads/YouSeries</string>
     <string name="video_watermark_failed_toast">Unable to download video. Please try again.</string>
+    <string name="rich_media_too_large_toast">GIF/sticker is too large (max 12 MB).</string>
+    <string name="rich_media_failed_toast">Could not insert GIF or sticker here.</string>
 
     <string name="notification_channel_updates_name">Updates &amp; Alerts</string>
     <string name="notification_channel_updates_desc">Notifications and updates from YouSeries</string>

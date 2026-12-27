@@ -104,4 +104,46 @@ class TamashaSecurityAndHelperTest {
       TamashaDownloadHelper.extractUsernameFromFileName(null),
     )
   }
+
+  @Test
+  fun richContentHelper_validatesSupportedMimeTypes() {
+    assertTrue(com.example.util.RichContentHelper.isSupportedMimeType("image/gif"))
+    assertTrue(com.example.util.RichContentHelper.isSupportedMimeType("image/webp"))
+    assertTrue(com.example.util.RichContentHelper.isSupportedMimeType("image/png"))
+    assertTrue(com.example.util.RichContentHelper.isSupportedMimeType("IMAGE/GIF; charset=utf-8"))
+    assertFalse(com.example.util.RichContentHelper.isSupportedMimeType("image/jpeg"))
+    assertFalse(com.example.util.RichContentHelper.isSupportedMimeType("text/plain"))
+    assertFalse(com.example.util.RichContentHelper.isSupportedMimeType(null))
+  }
+
+  @Test
+  fun richContentHelper_buildsSafeFilenamesAndJsDeliveryScript() {
+    assertEquals(
+      "gboard_media_12345.gif",
+      com.example.util.RichContentHelper.buildFileName("image/gif", 12345L),
+    )
+    assertEquals(
+      "gboard_media_12345.webp",
+      com.example.util.RichContentHelper.buildFileName("image/webp", 12345L),
+    )
+    assertEquals(
+      "gboard_media_12345.png",
+      com.example.util.RichContentHelper.buildFileName("image/png", 12345L),
+    )
+
+    val payload =
+      com.example.util.RichMediaPayload(
+        dataUrl = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        base64 = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        fileName = "gboard_media_12345.gif",
+        mimeType = "image/gif",
+        byteSize = 42,
+      )
+    val js = com.example.util.RichContentHelper.buildDeliverRichMediaJs(payload)
+    assertTrue(js.contains("youseries:richcontent"))
+    assertTrue(js.contains("ClipboardEvent"))
+    assertTrue(js.contains("gboard_media_12345.gif"))
+    assertTrue(js.contains("image\\/gif") || js.contains("image/gif"))
+    assertTrue(js.contains("DataTransfer"))
+  }
 }

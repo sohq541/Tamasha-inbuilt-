@@ -85,11 +85,14 @@ import com.example.ui.components.BottomLoadingProgressBar
 import com.example.ui.components.CameraPermissionRationaleDialog
 import com.example.ui.components.NotificationPermissionDialog
 import com.example.ui.components.OfflineErrorScreen
+import com.example.ui.components.RichContentWebView
 import com.example.ui.components.SplashOverlay
 import com.example.util.FileUploadHelper
 import com.example.util.MedianOneSignalBridge
 import com.example.util.NetworkMonitor
 import com.example.util.OneSignalManager
+import com.example.util.RichContentHelper
+import com.example.util.RichMediaReadResult
 import com.example.util.TamashaDownloadBridge
 import com.example.util.TamashaDownloadHelper
 import com.example.util.TamashaNotificationBridge
@@ -634,7 +637,53 @@ fun TamashaApp(
         AndroidView(
           modifier = Modifier.fillMaxSize().testTag("tamasha_webview"),
           factory = { ctx ->
-            WebView(ctx).apply {
+            RichContentWebView(
+              context = ctx,
+              onRichMediaReceived = { uri, description, releasePermission ->
+                if (!currentPageTrusted.get()) {
+                  releasePermission()
+                } else {
+                  scope.launch {
+                    val result =
+                      try {
+                        withContext(Dispatchers.IO) {
+                          RichContentHelper.readRichMedia(ctx, uri, description)
+                        }
+                      } finally {
+                        releasePermission()
+                      }
+                    when (result) {
+                      is RichMediaReadResult.Success -> {
+                        if (currentPageTrusted.get()) {
+                          webViewRef?.evaluateJavascript(
+                            RichContentHelper.buildDeliverRichMediaJs(result.payload),
+                            null,
+                          )
+                        }
+                      }
+
+                      RichMediaReadResult.TooLarge -> {
+                        Toast.makeText(
+                            ctx,
+                            ctx.getString(R.string.rich_media_too_large_toast),
+                            Toast.LENGTH_SHORT,
+                          )
+                          .show()
+                      }
+
+                      RichMediaReadResult.UnsupportedOrFailed -> {
+                        Toast.makeText(
+                            ctx,
+                            ctx.getString(R.string.rich_media_failed_toast),
+                            Toast.LENGTH_SHORT,
+                          )
+                          .show()
+                      }
+                    }
+                  }
+                }
+              },
+            ).apply {
               layoutParams =
                 ViewGroup.LayoutParams(
                   ViewGroup.LayoutParams.MATCH_PARENT,
