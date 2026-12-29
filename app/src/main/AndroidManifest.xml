@@ -65,8 +65,8 @@
         </activity>
 
         <meta-data
-            android:name="com.onesignal.NotificationOpened.DEFAULT"
-            android:value="DISABLE" />
+            android:name="com.onesignal.suppressLaunchURLs"
+            android:value="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

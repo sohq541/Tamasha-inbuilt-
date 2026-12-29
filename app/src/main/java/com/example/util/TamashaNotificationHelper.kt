@@ -82,6 +82,7 @@ object TamashaNotificationHelper {
   private val JSON_PAYLOAD_KEYS =
     listOf(
       "custom",
+      "onesignalData",
       "onesignalCustom",
       "onesignal_data",
       "additionalData",

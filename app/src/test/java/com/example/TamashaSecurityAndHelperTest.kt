@@ -1,7 +1,9 @@
 package com.example
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import com.example.ui.WebViewViewModel
 import com.example.util.OneSignalManager
 import com.example.util.TamashaDownloadHelper
@@ -245,5 +247,29 @@ class TamashaSecurityAndHelperTest {
       TamashaNotificationHelper.extractAndConsumeDeepLink(customIntent),
     )
     assertNull(customIntent.getStringExtra("custom"))
+
+    // OneSignal SDK's camelCase onesignalData extra resolves and is cleared
+    val osDataIntent =
+      Intent().apply {
+        putExtra("onesignalData", """{"custom":"{\"u\":\"https://www.tamasha.qd.je/messages/9\"}"}""")
+      }
+    assertEquals(
+      "https://www.tamasha.qd.je/messages/9",
+      TamashaNotificationHelper.extractAndConsumeDeepLink(osDataIntent),
+    )
+    assertNull(osDataIntent.getStringExtra("onesignalData"))
+  }
+
+  @Test
+  fun manifest_suppressesExternalLaunchUrlWhileKeepingAppLaunchEnabled() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val appInfo =
+      context.packageManager.getApplicationInfo(
+        context.packageName,
+        PackageManager.GET_META_DATA,
+      )
+    val meta = appInfo.metaData
+    assertTrue(meta.getBoolean("com.onesignal.suppressLaunchURLs"))
+    assertFalse("DISABLE" == meta.getString("com.onesignal.NotificationOpened.DEFAULT"))
   }
 }
