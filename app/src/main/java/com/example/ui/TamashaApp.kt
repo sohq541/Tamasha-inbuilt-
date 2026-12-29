@@ -489,8 +489,10 @@ fun TamashaApp(
     val safeUrl = TamashaNotificationHelper.sanitizeTargetUrl(target)
     viewModel.onNavigateToUrl(safeUrl)
     if (NetworkMonitor.isOnline(context)) {
-      wv.stopLoading()
-      wv.loadUrl(safeUrl)
+      wv.post {
+        wv.stopLoading()
+        wv.loadUrl(safeUrl)
+      }
     } else {
       viewModel.onOfflineDetected()
     }

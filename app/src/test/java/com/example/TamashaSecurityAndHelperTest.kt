@@ -272,4 +272,132 @@ class TamashaSecurityAndHelperTest {
     assertTrue(meta.getBoolean("com.onesignal.suppressLaunchURLs"))
     assertFalse("DISABLE" == meta.getString("com.onesignal.NotificationOpened.DEFAULT"))
   }
+
+  @Test
+  fun deepLink_prefersSpecificUrlAndParsesRawPayloadAndRoutes() {
+    assertEquals(
+      "https://www.tamasha.qd.je/#/messages/123",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("#/messages/123"),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/messages/42",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("messages/42"),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/chat?with=sohail",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("chat?with=sohail"),
+    )
+    assertNull(TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("chat"))
+    assertNull(TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("javascript:alert(1)"))
+
+    // Specific URL inside additionalData beats bare home URL in launchURL
+    assertEquals(
+      "https://www.tamasha.qd.je/messages/7",
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = "https://www.tamasha.qd.je/",
+        additionalData = JSONObject("""{"chatUrl":"messages/7"}"""),
+      ),
+    )
+
+    // Bare home URL in additionalData does NOT block specific URL in rawPayload or resultUrl
+    assertEquals(
+      "https://www.tamasha.qd.je/messages/99",
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = "https://www.tamasha.qd.je/",
+        additionalData = JSONObject("""{"url":"https://www.tamasha.qd.je/"}"""),
+        resultUrl = null,
+        rawPayload = """{"custom":"{\"u\":\"https://www.tamasha.qd.je/messages/99\"}"}""",
+      ),
+    )
+
+    // resultUrl fallback works
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/55",
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = null,
+        additionalData = null,
+        resultUrl = "https://www.tamasha.qd.je/chat/55",
+      ),
+    )
+
+    // Extra keys like route / web_url are extracted
+    assertEquals(
+      "https://www.tamasha.qd.je/messages?u=neha",
+      TamashaNotificationHelper.extractTargetUrlFromJson(
+        JSONObject("""{"route":"/messages?u=neha"}""")
+      ),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/8",
+      TamashaNotificationHelper.extractTargetUrlFromJson(
+        JSONObject("""{"web_url":"https://www.tamasha.qd.je/chat/8"}""")
+      ),
+    )
+  }
+
+  @Test
+  fun deepLink_parsesExactOneSignalChatPayloadAndStructuredFallback() {
+    val expected =
+      "https://www.tamasha.qd.je/?convo=mvvfoih125qd1_mvvft1li4yp4k&chat=mvvfoih125qd1&fromName=nehajatwani"
+
+    // Exact OneSignal payload with empty launchUrl and full additionalData
+    val fullData =
+      JSONObject(
+        """
+        {
+          "targetUrl": "$expected",
+          "url": "$expected",
+          "path": "/?convo=mvvfoih125qd1_mvvft1li4yp4k&chat=mvvfoih125qd1&fromName=nehajatwani",
+          "type": "message",
+          "filmId": null,
+          "storyId": null,
+          "conversationId": "mvvfoih125qd1_mvvft1li4yp4k",
+          "fromUserId": "mvvfoih125qd1",
+          "fromUsername": "nehajatwani"
+        }
+        """.trimIndent()
+      )
+    assertEquals(
+      expected,
+      OneSignalManager.extractTargetUrlFromValues(launchUrl = null, additionalData = fullData),
+    )
+
+    // When only path is present
+    val pathOnlyData =
+      JSONObject(
+        """{"path":"/?convo=mvvfoih125qd1_mvvft1li4yp4k&chat=mvvfoih125qd1&fromName=nehajatwani","type":"message"}"""
+      )
+    assertEquals(
+      expected,
+      OneSignalManager.extractTargetUrlFromValues(launchUrl = null, additionalData = pathOnlyData),
+    )
+
+    // When targetUrl/url/path are all missing, structured conversationId + fromUserId + fromUsername builds the chat URL
+    val structuredOnlyData =
+      JSONObject(
+        """
+        {
+          "type": "message",
+          "filmId": null,
+          "storyId": null,
+          "conversationId": "mvvfoih125qd1_mvvft1li4yp4k",
+          "fromUserId": "mvvfoih125qd1",
+          "fromUsername": "nehajatwani"
+        }
+        """.trimIndent()
+      )
+    assertEquals(
+      expected,
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = null,
+        additionalData = structuredOnlyData,
+      ),
+    )
+
+    // Non-message type without URL keys returns null
+    val filmOnlyData = JSONObject("""{"type":"film","filmId":"abc123","storyId":null}""")
+    assertNull(
+      OneSignalManager.extractTargetUrlFromValues(launchUrl = null, additionalData = filmOnlyData)
+    )
+  }
 }

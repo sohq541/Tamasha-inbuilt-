@@ -71,12 +71,42 @@ object TamashaNotificationHelper {
       "launchUrl",
       "launch_url",
       "url",
+      "web_url",
+      "webUrl",
+      "app_url",
+      "appUrl",
+      "open_url",
+      "openUrl",
       "deepLink",
       "deep_link",
       "link",
+      "href",
+      "uri",
+      "notification_url",
+      "notificationUrl",
+      "redirect_url",
+      "redirectUrl",
       "redirect",
       "chat_url",
+      "chatUrl",
+      "dm_url",
+      "dmUrl",
+      "message_url",
+      "messageUrl",
+      "thread_url",
+      "threadUrl",
+      "profile_url",
+      "profileUrl",
+      "film_url",
+      "filmUrl",
+      "reel_url",
+      "reelUrl",
       "video_url",
+      "videoUrl",
+      "click_action",
+      "clickAction",
+      "route",
+      "path",
     )
 
   private val JSON_PAYLOAD_KEYS =
@@ -91,17 +121,39 @@ object TamashaNotificationHelper {
       "payload",
     )
 
+  internal fun isHomeUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return true
+    val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return true
+    val path = parsed.path.orEmpty()
+    val hasPath = path.isNotEmpty() && path != "/"
+    val hasQuery = !parsed.query.isNullOrEmpty()
+    val hasFragment = !parsed.fragment.isNullOrEmpty()
+    return !hasPath && !hasQuery && !hasFragment
+  }
+
+  private fun isSafeRelativeRoute(value: String): Boolean {
+    if (!value.contains('/') && !value.contains('?') && !value.contains('#')) return false
+    val schemeSep = value.indexOf(':')
+    val firstDelimeter = listOf(value.indexOf('/'), value.indexOf('?'), value.indexOf('#'))
+      .filter { it >= 0 }
+      .minOrNull() ?: value.length
+    if (schemeSep in 0 until firstDelimeter) return false
+    return !value.any { it.isWhitespace() }
+  }
+
   fun resolveTrustedTargetUrlOrNull(rawUrl: String?): String? {
     if (rawUrl.isNullOrBlank()) return null
     val trimmed = rawUrl.trim()
     if (trimmed.equals("null", ignoreCase = true) || trimmed.equals("undefined", ignoreCase = true)) {
       return null
     }
+    val base = WebViewViewModel.HOME_URL.trimEnd('/')
     val candidate =
       when {
         trimmed.startsWith("//") -> "https:$trimmed"
-        trimmed.startsWith("/") -> WebViewViewModel.HOME_URL.trimEnd('/') + trimmed
-        trimmed.startsWith("?") -> WebViewViewModel.HOME_URL.trimEnd('/') + "/" + trimmed
+        trimmed.startsWith("/") -> "$base$trimmed"
+        trimmed.startsWith("?") || trimmed.startsWith("#") -> "$base/$trimmed"
+        isSafeRelativeRoute(trimmed) -> "$base/$trimmed"
         else -> trimmed
       }
     val parsed = runCatching { Uri.parse(candidate) }.getOrNull() ?: return null
@@ -118,31 +170,61 @@ object TamashaNotificationHelper {
     return resolveTrustedTargetUrlOrNull(rawUrl) ?: WebViewViewModel.HOME_URL
   }
 
+  private fun JSONObject.optCleanString(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val value = optString(key, "").trim()
+    return value.takeIf {
+      it.isNotEmpty() && !it.equals("null", ignoreCase = true) && !it.equals("undefined", ignoreCase = true)
+    }
+  }
+
+  /**
+   * Builds the YouSeries chat deep-link URL from structured OneSignal additionalData fields
+   * (`conversationId`, `fromUserId`, `fromUsername`) when explicit URL keys are absent.
+   */
+  internal fun buildStructuredDeepLinkFromJson(json: JSONObject?): String? {
+    if (json == null) return null
+    val type = json.optCleanString("type")?.lowercase().orEmpty()
+    val conversationId = json.optCleanString("conversationId") ?: json.optCleanString("convo")
+    val fromUserId = json.optCleanString("fromUserId") ?: json.optCleanString("chat")
+    val fromUsername = json.optCleanString("fromUsername") ?: json.optCleanString("fromName")
+
+    if (conversationId == null && fromUserId == null) return null
+    if (type.isNotEmpty() && type != "message" && type != "chat" && type != "dm") return null
+
+    val builder = Uri.parse(WebViewViewModel.HOME_URL).buildUpon()
+    if (conversationId != null) builder.appendQueryParameter("convo", conversationId)
+    if (fromUserId != null) builder.appendQueryParameter("chat", fromUserId)
+    if (fromUsername != null) builder.appendQueryParameter("fromName", fromUsername)
+    return builder.build().toString()
+  }
+
   fun extractTargetUrlFromJson(json: JSONObject?): String? {
     if (json == null) return null
+    var homeFallback: String? = null
+
+    fun consider(candidate: String?): String? {
+      if (candidate.isNullOrBlank()) return null
+      if (!isHomeUrl(candidate)) return candidate
+      if (homeFallback == null) homeFallback = candidate
+      return null
+    }
 
     // 1. Check standard URL keys directly on this object
     for (key in DEEP_LINK_KEYS) {
-      if (!json.has(key) || json.isNull(key)) continue
-      val value = json.optString(key, "").trim()
-      if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
-        val resolved = resolveTrustedTargetUrlOrNull(value)
-        if (resolved != null) return resolved
-      }
+      val value = json.optCleanString(key) ?: continue
+      consider(resolveTrustedTargetUrlOrNull(value))?.let { return it }
     }
 
     // 2. Check OneSignal compact "u" (launchURL) and "a" (additionalData) keys
-    if (json.has("u") && !json.isNull("u")) {
-      val launchFromCustom = json.optString("u", "").trim()
-      val resolved = resolveTrustedTargetUrlOrNull(launchFromCustom)
-      if (resolved != null) return resolved
+    json.optCleanString("u")?.let { launchFromCustom ->
+      consider(resolveTrustedTargetUrlOrNull(launchFromCustom))?.let { return it }
     }
     if (json.has("a") && !json.isNull("a")) {
       val nestedA =
         json.optJSONObject("a")
           ?: runCatching { JSONObject(json.optString("a", "")) }.getOrNull()
-      val resolved = extractTargetUrlFromJson(nestedA)
-      if (resolved != null) return resolved
+      consider(extractTargetUrlFromJson(nestedA))?.let { return it }
     }
 
     // 3. Check nested JSON payload containers (e.g. additionalData.url, custom.a.url, data.url)
@@ -151,10 +233,13 @@ object TamashaNotificationHelper {
       val nestedObj =
         json.optJSONObject(containerKey)
           ?: runCatching { JSONObject(json.optString(containerKey, "")) }.getOrNull()
-      val resolved = extractTargetUrlFromJson(nestedObj)
-      if (resolved != null) return resolved
+      consider(extractTargetUrlFromJson(nestedObj))?.let { return it }
     }
-    return null
+
+    // 4. Build chat URL from structured fields (conversationId, fromUserId, fromUsername)
+    consider(buildStructuredDeepLinkFromJson(json))?.let { return it }
+
+    return homeFallback
   }
 
   /**
