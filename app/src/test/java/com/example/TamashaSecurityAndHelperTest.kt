@@ -1,10 +1,15 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import com.example.ui.WebViewViewModel
+import com.example.util.OneSignalManager
 import com.example.util.TamashaDownloadHelper
 import com.example.util.TamashaNotificationHelper
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -145,5 +150,100 @@ class TamashaSecurityAndHelperTest {
     assertTrue(js.contains("gboard_media_12345.gif"))
     assertTrue(js.contains("image\\/gif") || js.contains("image/gif"))
     assertTrue(js.contains("DataTransfer"))
+  }
+
+  @Test
+  fun deepLink_resolvesRelativePathsAndNestedOneSignalJson() {
+    assertEquals(
+      "https://www.tamasha.qd.je/reel/123",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("/reel/123"),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/?v=abc",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("?v=abc"),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/42",
+      TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("//www.tamasha.qd.je/chat/42"),
+    )
+    assertNull(TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("null"))
+    assertNull(TamashaNotificationHelper.resolveTrustedTargetUrlOrNull("https://evil.com/reel/1"))
+
+    val customJson =
+      JSONObject(
+        """{"u":"https://www.tamasha.qd.je/watch?v=77","a":{"url":"/reel/999"}}"""
+      )
+    assertEquals(
+      "https://www.tamasha.qd.je/watch?v=77",
+      TamashaNotificationHelper.extractTargetUrlFromJson(customJson),
+    )
+
+    val nestedData = JSONObject("""{"additionalData":{"url":"/chat/55"}}""")
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/55",
+      TamashaNotificationHelper.extractTargetUrlFromJson(nestedData),
+    )
+
+    assertEquals(
+      "https://www.tamasha.qd.je/reel/88",
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = "https://www.tamasha.qd.je/reel/88",
+        additionalData = null,
+      ),
+    )
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/12",
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = "https://www.tamasha.qd.je/reel/88",
+        additionalData = JSONObject("""{"url":"/chat/12"}"""),
+      ),
+    )
+    assertNull(
+      OneSignalManager.extractTargetUrlFromValues(
+        launchUrl = "https://evil.example/steal",
+        additionalData = JSONObject("""{"url":"null"}"""),
+      )
+    )
+  }
+
+  @Test
+  fun extractAndConsumeDeepLink_readsIntentExtrasAndClearsThem() {
+    val intent =
+      Intent().apply {
+        putExtra("url", "/watch?v=123")
+        putExtra("launchUrl", "https://www.tamasha.qd.je/other")
+        putExtra("custom", """{"a":{"targetUrl":"https://www.tamasha.qd.je/chat/7"}}""")
+        data = Uri.parse("https://www.tamasha.qd.je/reel/5")
+      }
+
+    // launchUrl has higher precedence than url in DEEP_LINK_KEYS
+    val resolved = TamashaNotificationHelper.extractAndConsumeDeepLink(intent)
+    assertEquals("https://www.tamasha.qd.je/other", resolved)
+
+    // Subsequent extraction (e.g. after rotation) must return null and all extras/data must be gone
+    assertNull(intent.getStringExtra("url"))
+    assertNull(intent.getStringExtra("launchUrl"))
+    assertNull(intent.getStringExtra("custom"))
+    assertNull(intent.data)
+    assertNull(TamashaNotificationHelper.extractAndConsumeDeepLink(intent))
+
+    // Relative url extra resolves against base URL and is cleared
+    val relativeIntent = Intent().apply { putExtra("url", "/watch?v=123") }
+    assertEquals(
+      "https://www.tamasha.qd.je/watch?v=123",
+      TamashaNotificationHelper.extractAndConsumeDeepLink(relativeIntent),
+    )
+    assertNull(relativeIntent.getStringExtra("url"))
+
+    // OneSignal compact custom JSON extra resolves and is cleared
+    val customIntent =
+      Intent().apply {
+        putExtra("custom", """{"a":{"targetUrl":"https://www.tamasha.qd.je/chat/7"}}""")
+      }
+    assertEquals(
+      "https://www.tamasha.qd.je/chat/7",
+      TamashaNotificationHelper.extractAndConsumeDeepLink(customIntent),
+    )
+    assertNull(customIntent.getStringExtra("custom"))
   }
 }

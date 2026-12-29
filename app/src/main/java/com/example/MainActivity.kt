@@ -22,7 +22,9 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     TamashaNotificationHelper.ensureChannels(this)
-    extractNotificationTarget(intent)
+    if (savedInstanceState == null) {
+      extractNotificationTarget(intent)
+    }
 
     setContent {
       val darkTheme = isSystemInDarkTheme()
@@ -47,10 +49,10 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun extractNotificationTarget(intent: Intent?) {
-    val rawUrl = intent?.getStringExtra(TamashaNotificationHelper.EXTRA_TARGET_URL)
-    if (!rawUrl.isNullOrBlank()) {
-      notificationTargetUrl = TamashaNotificationHelper.sanitizeTargetUrl(rawUrl)
-      intent.removeExtra(TamashaNotificationHelper.EXTRA_TARGET_URL)
+    val targetUrl = TamashaNotificationHelper.extractAndConsumeDeepLink(intent)
+    if (!targetUrl.isNullOrBlank()) {
+      notificationTargetUrl = targetUrl
+      setIntent(intent)
     }
   }
 }

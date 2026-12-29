@@ -485,17 +485,22 @@ fun TamashaApp(
     }
   }
 
-  // Route tapped local notification deep-link URLs into the WebView
-  LaunchedEffect(deepLinkUrl, webViewRef) {
-    val target = deepLinkUrl ?: return@LaunchedEffect
-    val wv = webViewRef ?: return@LaunchedEffect
+  fun loadDeepLinkIntoWebView(wv: WebView, target: String) {
     val safeUrl = TamashaNotificationHelper.sanitizeTargetUrl(target)
+    viewModel.onNavigateToUrl(safeUrl)
     if (NetworkMonitor.isOnline(context)) {
-      viewModel.onNavigateToUrl(safeUrl)
+      wv.stopLoading()
       wv.loadUrl(safeUrl)
     } else {
       viewModel.onOfflineDetected()
     }
+  }
+
+  // Route tapped local/Intent notification deep-link URLs into the WebView once initialized
+  LaunchedEffect(deepLinkUrl, webViewRef) {
+    val target = deepLinkUrl ?: return@LaunchedEffect
+    val wv = webViewRef ?: return@LaunchedEffect
+    loadDeepLinkIntoWebView(wv, target)
     onDeepLinkConsumed()
   }
 
@@ -504,13 +509,7 @@ fun TamashaApp(
   LaunchedEffect(oneSignalDeepLink, webViewRef) {
     val target = oneSignalDeepLink ?: return@LaunchedEffect
     val wv = webViewRef ?: return@LaunchedEffect
-    val safeUrl = TamashaNotificationHelper.sanitizeTargetUrl(target)
-    if (NetworkMonitor.isOnline(context)) {
-      viewModel.onNavigateToUrl(safeUrl)
-      wv.loadUrl(safeUrl)
-    } else {
-      viewModel.onOfflineDetected()
-    }
+    loadDeepLinkIntoWebView(wv, target)
     OneSignalManager.consumeDeepLinkUrl()
   }
 
@@ -1150,17 +1149,17 @@ fun TamashaApp(
 
               webViewRef = this
 
+              val initialDeepLink = deepLinkUrl ?: OneSignalManager.pendingDeepLinkUrl.value
+              val initialUrl =
+                if (!initialDeepLink.isNullOrBlank()) {
+                  OneSignalManager.consumeDeepLinkUrl()
+                  onDeepLinkConsumed()
+                  TamashaNotificationHelper.sanitizeTargetUrl(initialDeepLink)
+                } else {
+                  WebViewViewModel.HOME_URL
+                }
+              viewModel.onNavigateToUrl(initialUrl)
               if (NetworkMonitor.isOnline(ctx)) {
-                val initialDeepLink = deepLinkUrl ?: OneSignalManager.pendingDeepLinkUrl.value
-                val initialUrl =
-                  if (!initialDeepLink.isNullOrBlank()) {
-                    OneSignalManager.consumeDeepLinkUrl()
-                    onDeepLinkConsumed()
-                    TamashaNotificationHelper.sanitizeTargetUrl(initialDeepLink)
-                  } else {
-                    WebViewViewModel.HOME_URL
-                  }
-                viewModel.onNavigateToUrl(initialUrl)
                 loadUrl(initialUrl)
               } else {
                 viewModel.onOfflineDetected()

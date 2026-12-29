@@ -16,6 +16,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.ui.WebViewViewModel
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
 
 object TamashaNotificationHelper {
   const val CHANNEL_UPDATES = "tamasha_updates"
@@ -61,23 +62,142 @@ object TamashaNotificationHelper {
     }
   }
 
-  fun sanitizeTargetUrl(rawUrl: String?): String {
-    if (rawUrl.isNullOrBlank()) return WebViewViewModel.HOME_URL
+  val DEEP_LINK_KEYS =
+    listOf(
+      EXTRA_TARGET_URL,
+      "targetUrl",
+      "target_url",
+      "launchURL",
+      "launchUrl",
+      "launch_url",
+      "url",
+      "deepLink",
+      "deep_link",
+      "link",
+      "redirect",
+      "chat_url",
+      "video_url",
+    )
+
+  private val JSON_PAYLOAD_KEYS =
+    listOf(
+      "custom",
+      "onesignalCustom",
+      "onesignal_data",
+      "additionalData",
+      "additional_data",
+      "data",
+      "payload",
+    )
+
+  fun resolveTrustedTargetUrlOrNull(rawUrl: String?): String? {
+    if (rawUrl.isNullOrBlank()) return null
     val trimmed = rawUrl.trim()
+    if (trimmed.equals("null", ignoreCase = true) || trimmed.equals("undefined", ignoreCase = true)) {
+      return null
+    }
     val candidate =
-      if (trimmed.startsWith("/")) {
-        WebViewViewModel.HOME_URL.trimEnd('/') + trimmed
-      } else {
-        trimmed
+      when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("/") -> WebViewViewModel.HOME_URL.trimEnd('/') + trimmed
+        trimmed.startsWith("?") -> WebViewViewModel.HOME_URL.trimEnd('/') + "/" + trimmed
+        else -> trimmed
       }
-    val parsed = runCatching { Uri.parse(candidate) }.getOrNull() ?: return WebViewViewModel.HOME_URL
+    val parsed = runCatching { Uri.parse(candidate) }.getOrNull() ?: return null
     val scheme = parsed.scheme?.lowercase()
     val host = parsed.host?.lowercase().orEmpty()
     val isTrusted =
       scheme == "https" &&
         (host == WebViewViewModel.ALLOWED_HOST_SUFFIX ||
           host.endsWith(".${WebViewViewModel.ALLOWED_HOST_SUFFIX}"))
-    return if (isTrusted) candidate else WebViewViewModel.HOME_URL
+    return if (isTrusted) candidate else null
+  }
+
+  fun sanitizeTargetUrl(rawUrl: String?): String {
+    return resolveTrustedTargetUrlOrNull(rawUrl) ?: WebViewViewModel.HOME_URL
+  }
+
+  fun extractTargetUrlFromJson(json: JSONObject?): String? {
+    if (json == null) return null
+
+    // 1. Check standard URL keys directly on this object
+    for (key in DEEP_LINK_KEYS) {
+      if (!json.has(key) || json.isNull(key)) continue
+      val value = json.optString(key, "").trim()
+      if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+        val resolved = resolveTrustedTargetUrlOrNull(value)
+        if (resolved != null) return resolved
+      }
+    }
+
+    // 2. Check OneSignal compact "u" (launchURL) and "a" (additionalData) keys
+    if (json.has("u") && !json.isNull("u")) {
+      val launchFromCustom = json.optString("u", "").trim()
+      val resolved = resolveTrustedTargetUrlOrNull(launchFromCustom)
+      if (resolved != null) return resolved
+    }
+    if (json.has("a") && !json.isNull("a")) {
+      val nestedA =
+        json.optJSONObject("a")
+          ?: runCatching { JSONObject(json.optString("a", "")) }.getOrNull()
+      val resolved = extractTargetUrlFromJson(nestedA)
+      if (resolved != null) return resolved
+    }
+
+    // 3. Check nested JSON payload containers (e.g. additionalData.url, custom.a.url, data.url)
+    for (containerKey in JSON_PAYLOAD_KEYS) {
+      if (!json.has(containerKey) || json.isNull(containerKey)) continue
+      val nestedObj =
+        json.optJSONObject(containerKey)
+          ?: runCatching { JSONObject(json.optString(containerKey, "")) }.getOrNull()
+      val resolved = extractTargetUrlFromJson(nestedObj)
+      if (resolved != null) return resolved
+    }
+    return null
+  }
+
+  /**
+   * Reads any notification deep-link URL from an Intent (direct extras, OneSignal "custom" JSON,
+   * FCM extras, or Intent.data) and immediately clears the consumed extras and data URI so screen
+   * rotations or reopening the app never reload the stale notification page.
+   */
+  fun extractAndConsumeDeepLink(intent: Intent?): String? {
+    if (intent == null) return null
+    var resolvedUrl: String? = null
+
+    val extras = intent.extras
+    if (extras != null) {
+      for (key in DEEP_LINK_KEYS) {
+        if (extras.containsKey(key)) {
+          val candidate = extras.getString(key)
+          if (resolvedUrl == null) {
+            resolvedUrl = resolveTrustedTargetUrlOrNull(candidate)
+          }
+          intent.removeExtra(key)
+        }
+      }
+
+      for (jsonKey in JSON_PAYLOAD_KEYS) {
+        if (extras.containsKey(jsonKey)) {
+          val rawJson = extras.getString(jsonKey)
+          if (resolvedUrl == null && !rawJson.isNullOrBlank()) {
+            val parsed = runCatching { JSONObject(rawJson) }.getOrNull()
+            resolvedUrl = extractTargetUrlFromJson(parsed)
+          }
+          intent.removeExtra(jsonKey)
+        }
+      }
+    }
+
+    val dataUriString = intent.dataString
+    if (!dataUriString.isNullOrBlank()) {
+      if (resolvedUrl == null) {
+        resolvedUrl = resolveTrustedTargetUrlOrNull(dataUriString)
+      }
+      intent.data = null
+    }
+
+    return resolvedUrl
   }
 
   fun showUpdateNotification(

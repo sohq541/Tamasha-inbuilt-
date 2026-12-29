@@ -18,21 +18,6 @@ object OneSignalManager {
   private val _pendingDeepLinkUrl = MutableStateFlow<String?>(null)
   val pendingDeepLinkUrl: StateFlow<String?> = _pendingDeepLinkUrl.asStateFlow()
 
-  private val DEEP_LINK_KEYS =
-    listOf(
-      "url",
-      "targetUrl",
-      "target_url",
-      "launchURL",
-      "launch_url",
-      "deepLink",
-      "deep_link",
-      "link",
-      "redirect",
-      "chat_url",
-      "video_url",
-    )
-
   fun initialize(context: Context) {
     if (!initialized.compareAndSet(false, true)) return
 
@@ -42,9 +27,9 @@ object OneSignalManager {
     OneSignal.Notifications.addClickListener(
       object : INotificationClickListener {
         override fun onClick(event: INotificationClickEvent) {
-          val rawTargetUrl = extractTargetUrl(event)
-          if (!rawTargetUrl.isNullOrBlank()) {
-            _pendingDeepLinkUrl.value = TamashaNotificationHelper.sanitizeTargetUrl(rawTargetUrl)
+          val resolvedUrl = extractTargetUrl(event)
+          if (!resolvedUrl.isNullOrBlank()) {
+            _pendingDeepLinkUrl.value = resolvedUrl
           }
         }
       }
@@ -75,19 +60,22 @@ object OneSignalManager {
     _pendingDeepLinkUrl.value = null
   }
 
+  internal fun extractTargetUrlFromValues(
+    launchUrl: String?,
+    additionalData: JSONObject?,
+  ): String? {
+    // 1. Prioritize explicit additionalData URLs (targetUrl, url, launchUrl, nested data.url, etc.)
+    val fromData = TamashaNotificationHelper.extractTargetUrlFromJson(additionalData)
+    if (!fromData.isNullOrBlank()) return fromData
+
+    // 2. Fall back to OneSignal's launchURL property
+    return TamashaNotificationHelper.resolveTrustedTargetUrlOrNull(launchUrl)
+  }
+
   private fun extractTargetUrl(event: INotificationClickEvent): String? {
-    val data: JSONObject? = event.notification.additionalData
-    val explicitTarget = data?.optString("targetUrl", "")?.trim()
-    if (!explicitTarget.isNullOrEmpty()) return explicitTarget
-
-    val launchUrl = event.notification.launchURL?.trim()
-    if (!launchUrl.isNullOrEmpty()) return launchUrl
-
-    if (data == null) return null
-    for (key in DEEP_LINK_KEYS) {
-      val value = data.optString(key, "").trim()
-      if (value.isNotEmpty()) return value
-    }
-    return null
+    return extractTargetUrlFromValues(
+      launchUrl = event.notification.launchURL,
+      additionalData = event.notification.additionalData,
+    )
   }
 }
