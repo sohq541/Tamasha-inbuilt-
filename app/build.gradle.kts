@@ -12,8 +12,12 @@ android {
     applicationId = "com.youseries.tamasha"
     minSdk = 24
     targetSdk = 37
-    versionCode = 11
-    versionName = "2.9"
+    val propVersionCode =
+      providers.gradleProperty("appVersionCode").map { it.trim().toIntOrNull() ?: 100 }.orElse(100)
+    val propVersionName =
+      providers.gradleProperty("appVersionName").map { it.trim().ifEmpty { "2.10.0" } }.orElse("2.10.0")
+    versionCode = propVersionCode.get()
+    versionName = propVersionName.get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

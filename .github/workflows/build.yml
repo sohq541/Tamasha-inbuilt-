@@ -3,6 +3,10 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,12 +24,37 @@ jobs:
           fi
           base64 -d debug.keystore.base64 > debug.keystore
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep "SHA256:" || true
+      - name: Compute release version
+        run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="2.10.${GITHUB_RUN_NUMBER}"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "Building version $VERSION_NAME (versionCode=$VERSION_CODE)"
       - name: Build Debug APK
         run: |
           chmod +x gradlew || true
-          gradle assembleDebug || ./gradlew assembleDebug
-      - name: Upload APK
+          ./gradlew :app:assembleDebug -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME"
+      - name: Rename APK for release
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Built APK not found in app/build/outputs/apk/debug"
+            exit 1
+          fi
+          cp "$APK_PATH" YouSeries-Tamasha.apk
+          ls -lh YouSeries-Tamasha.apk
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Tamasha-App-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: YouSeries-Tamasha.apk
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.10.${{ github.run_number }}
+          name: YouSeries v2.10.${{ github.run_number }}
+          files: YouSeries-Tamasha.apk
+          generate_release_notes: true
+          make_latest: "true"

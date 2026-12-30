@@ -63,4 +63,16 @@
     <string name="notification_permission_allow">Allow</string>
     <string name="notification_permission_not_now">Not Now</string>
     <string name="notification_permission_denied_snackbar">Notifications are turned off. Enable them in App Settings anytime.</string>
+
+    <string name="update_dialog_title">🚀 New Update Available</string>
+    <string name="update_dialog_message">Version %1$s is ready to install.</string>
+    <string name="update_dialog_release_notes_label">What\'s new</string>
+    <string name="update_dialog_update_now">Update Now</string>
+    <string name="update_dialog_later">Later</string>
+    <string name="update_download_title">YouSeries %1$s</string>
+    <string name="update_download_description">Downloading app update…</string>
+    <string name="update_downloading_toast">Downloading YouSeries v%1$s…</string>
+    <string name="update_install_permission_toast">Please allow \"Install unknown apps\" for YouSeries, then tap Update Now again.</string>
+    <string name="update_download_failed_toast">Unable to download the update. Please try again.</string>
+    <string name="update_install_failed_toast">Unable to launch the update installer.</string>
 </resources>
