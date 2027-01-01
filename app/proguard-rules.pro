@@ -10,6 +10,7 @@
 -keep class com.example.util.TamashaDownloadBridge { *; }
 -keep class com.example.util.MedianOneSignalBridge { *; }
 -keep class com.example.util.YouSeriesNativeUIBridge { *; }
+-keep class com.example.util.YouSeriesAppIconBridge { *; }
 
 # Keep OneSignal SDK models/callbacks intact under minification
 -keep class com.onesignal.** { *; }

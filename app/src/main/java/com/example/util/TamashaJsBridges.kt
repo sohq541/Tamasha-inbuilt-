@@ -128,6 +128,45 @@ class YouSeriesNativeUIBridge(
   }
 }
 
+/**
+ * Exposes dynamic YouSeries+ launcher icon switching to trusted tamasha.qd.je pages.
+ */
+class YouSeriesAppIconBridge(
+  private val context: Context,
+  private val bridgeToken: String,
+  private val isCurrentPageTrusted: () -> Boolean,
+  private val onIconChanged: (String) -> Unit,
+  private val onOpenPicker: () -> Unit,
+) {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  private fun isAuthorized(token: String?): Boolean =
+    token == bridgeToken && isCurrentPageTrusted()
+
+  @JavascriptInterface
+  fun setAppIcon(token: String?, iconKey: String?): Boolean {
+    if (!isAuthorized(token)) return false
+    val updated = AppIconManager.setAppIcon(context, iconKey)
+    if (updated) {
+      val activeKey = AppIconManager.getCurrentAppIcon(context)
+      mainHandler.post { onIconChanged(activeKey) }
+    }
+    return updated
+  }
+
+  @JavascriptInterface
+  fun getCurrentAppIcon(token: String?): String {
+    if (!isAuthorized(token)) return AppIconOption.DEFAULT.key
+    return AppIconManager.getCurrentAppIcon(context)
+  }
+
+  @JavascriptInterface
+  fun openIconPicker(token: String?) {
+    if (!isAuthorized(token)) return
+    mainHandler.post { onOpenPicker() }
+  }
+}
+
 object TamashaWebScripts {
   /**
    * Lightweight script injected into trusted tamasha.qd.je pages to:
@@ -416,6 +455,29 @@ object TamashaWebScripts {
   """
   }
 
+  fun buildAppIconBridgeJs(bridgeToken: String): String {
+    val quotedToken = JSONObject.quote(bridgeToken)
+    return """
+    (function() {
+      if (!window.YouSeriesAppIconBridge) return;
+      if (window.YouSeriesAppIcon && window.YouSeriesAppIcon.__youSeriesBridged) return;
+      var _token = $quotedToken;
+      window.YouSeriesAppIcon = {
+        __youSeriesBridged: true,
+        setAppIcon: function(iconKey) {
+          return Boolean(window.YouSeriesAppIconBridge.setAppIcon(_token, String(iconKey || '')));
+        },
+        getCurrentAppIcon: function() {
+          return String(window.YouSeriesAppIconBridge.getCurrentAppIcon(_token) || 'default');
+        },
+        openPicker: function() {
+          window.YouSeriesAppIconBridge.openIconPicker(_token);
+        }
+      };
+    })();
+  """
+  }
+
   fun buildCombinedUiPolishJs(bridgeToken: String): String =
     HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS + "\n" + buildNativeInstagramPolishJs(bridgeToken)
 
@@ -427,6 +489,8 @@ object TamashaWebScripts {
       buildNativeInstagramPolishJs(bridgeToken) +
       "\n" +
       buildMedianOneSignalBridgeJs(bridgeToken) +
+      "\n" +
+      buildAppIconBridgeJs(bridgeToken) +
       "\n" +
       buildTrustedBridgeBootstrapJs(bridgeToken)
 }

@@ -75,4 +75,21 @@
     <string name="update_install_permission_toast">Please allow \"Install unknown apps\" for YouSeries, then tap Update Now again.</string>
     <string name="update_download_failed_toast">Unable to download the update. Please try again.</string>
     <string name="update_install_failed_toast">Unable to launch the update installer.</string>
+
+    <string name="app_icon_picker_title">Change Your App Icon</string>
+    <string name="app_icon_picker_subtitle">Pick a look for YouSeries on your home screen. Your launcher may take a few seconds to refresh.</string>
+    <string name="app_icon_picker_close">Done</string>
+    <string name="app_icon_plus_badge">YouSeries+</string>
+    <string name="app_icon_default">Default</string>
+    <string name="app_icon_royal_gold">Royal Gold</string>
+    <string name="app_icon_obsidian_gold">Obsidian Gold</string>
+    <string name="app_icon_rose_crimson">Rose Crimson</string>
+    <string name="app_icon_throwback">Throwback Cinema</string>
+    <string name="app_icon_changed_toast">App icon updated to %1$s</string>
+    <string name="app_icon_change_failed_toast">Unable to change app icon right now.</string>
+    <string name="app_icon_selected_cd">Selected</string>
+    <string name="native_menu_cd">Open YouSeries menu</string>
+    <string name="native_menu_change_icon">Change App Icon</string>
+    <string name="native_menu_check_update">Check for Updates</string>
+    <string name="update_up_to_date_toast">You\'re on the latest version!</string>
 </resources>

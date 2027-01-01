@@ -62,6 +62,21 @@ class MainActivity : ComponentActivity() {
         TamashaApp(
           deepLinkUrl = notificationTargetUrl,
           onDeepLinkConsumed = { notificationTargetUrl = null },
+          onCheckForUpdate = {
+            lifecycleScope.launch {
+              val update = AppUpdater.checkForUpdate()
+              if (update != null) {
+                availableUpdate = update
+              } else {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.update_up_to_date_toast),
+                    android.widget.Toast.LENGTH_SHORT,
+                  )
+                  .show()
+              }
+            }
+          },
         )
         availableUpdate?.let { updateInfo ->
           AppUpdateDialog(
