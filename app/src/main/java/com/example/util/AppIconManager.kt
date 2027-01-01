@@ -65,8 +65,25 @@ enum class AppIconOption(
 object AppIconManager {
   private const val PREFS_NAME = "youseries_app_icon_prefs"
   private const val KEY_ACTIVE_ICON = "active_app_icon"
+  private const val KEY_IS_YOUSERIES_PLUS = "is_youseries_plus"
 
   val allOptions: List<AppIconOption> = AppIconOption.entries
+
+  fun isYouSeriesPlus(context: Context): Boolean {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getBoolean(KEY_IS_YOUSERIES_PLUS, false)
+  }
+
+  fun setYouSeriesPlusStatus(context: Context, isPlus: Boolean) {
+    context
+      .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putBoolean(KEY_IS_YOUSERIES_PLUS, isPlus)
+      .apply()
+  }
+
+  fun canUseIcon(context: Context, option: AppIconOption): Boolean =
+    !option.isPlusExclusive || isYouSeriesPlus(context)
 
   fun getCurrentAppIcon(context: Context): String {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -76,6 +93,7 @@ object AppIconManager {
 
   fun setAppIcon(context: Context, rawIconKey: String?): Boolean {
     val target = AppIconOption.fromKey(rawIconKey) ?: return false
+    if (!canUseIcon(context, target)) return false
     val pm = context.packageManager
     val pkgName = context.packageName
 

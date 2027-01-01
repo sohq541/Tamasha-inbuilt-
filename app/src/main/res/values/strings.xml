@@ -87,9 +87,7 @@
     <string name="app_icon_throwback">Throwback Cinema</string>
     <string name="app_icon_changed_toast">App icon updated to %1$s</string>
     <string name="app_icon_change_failed_toast">Unable to change app icon right now.</string>
+    <string name="app_icon_plus_required_toast">YouSeries+ required for custom app icons</string>
     <string name="app_icon_selected_cd">Selected</string>
-    <string name="native_menu_cd">Open YouSeries menu</string>
-    <string name="native_menu_change_icon">Change App Icon</string>
-    <string name="native_menu_check_update">Check for Updates</string>
     <string name="update_up_to_date_toast">You\'re on the latest version!</string>
 </resources>

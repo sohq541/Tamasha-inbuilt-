@@ -7,20 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -53,6 +51,8 @@ fun AppIconPickerDialog(
   onSelectIcon: (AppIconOption) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val rows = AppIconManager.allOptions.chunked(2)
+
   AlertDialog(
     onDismissRequest = onDismiss,
     modifier = Modifier.testTag("app_icon_picker_dialog"),
@@ -80,21 +80,35 @@ fun AppIconPickerDialog(
           textAlign = TextAlign.Center,
           modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(14.dp))
-        LazyVerticalGrid(
-          columns = GridCells.Fixed(2),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(
           verticalArrangement = Arrangement.spacedBy(10.dp),
-          contentPadding = PaddingValues(vertical = 2.dp),
-          modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(max = 420.dp)
+              .verticalScroll(rememberScrollState())
+              .padding(horizontal = 2.dp, vertical = 6.dp)
+              .testTag("app_icon_picker_scroll_grid"),
         ) {
-          items(AppIconManager.allOptions, key = { it.key }) { option ->
-            val isSelected = option.key == currentIconKey
-            AppIconGridCard(
-              option = option,
-              isSelected = isSelected,
-              onClick = { onSelectIcon(option) },
-            )
+          rows.forEach { rowItems ->
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              rowItems.forEach { option ->
+                val isSelected = option.key == currentIconKey
+                Box(modifier = Modifier.weight(1f)) {
+                  AppIconGridCard(
+                    option = option,
+                    isSelected = isSelected,
+                    onClick = { onSelectIcon(option) },
+                  )
+                }
+              }
+              if (rowItems.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+            }
           }
         }
       }
@@ -138,10 +152,10 @@ private fun AppIconGridCard(
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier.padding(10.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
     ) {
       Box(
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        modifier = Modifier.fillMaxWidth().height(72.dp),
         contentAlignment = Alignment.Center,
       ) {
         Image(
@@ -149,15 +163,15 @@ private fun AppIconGridCard(
           contentDescription = label,
           contentScale = ContentScale.Crop,
           modifier =
-            Modifier.fillMaxSize(0.86f)
-              .clip(RoundedCornerShape(18.dp))
+            Modifier.size(68.dp)
+              .clip(RoundedCornerShape(16.dp))
               .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         )
         if (isSelected) {
           Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.align(Alignment.TopEnd).size(24.dp),
+            modifier = Modifier.align(Alignment.TopEnd).size(22.dp),
           ) {
             Icon(
               imageVector = Icons.Rounded.CheckCircle,
@@ -171,15 +185,15 @@ private fun AppIconGridCard(
       Spacer(modifier = Modifier.height(6.dp))
       Text(
         text = label,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelMedium,
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
         color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
       )
+      Spacer(modifier = Modifier.height(4.dp))
       if (option.isPlusExclusive) {
-        Spacer(modifier = Modifier.height(2.dp))
         Surface(
           shape = RoundedCornerShape(50),
           color = MaterialTheme.colorScheme.secondaryContainer,

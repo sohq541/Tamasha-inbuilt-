@@ -44,25 +44,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -92,7 +80,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.AppIconPickerDialog
 import com.example.ui.components.BottomLoadingProgressBar
@@ -129,7 +116,6 @@ fun TamashaApp(
   viewModel: WebViewViewModel = viewModel(),
   deepLinkUrl: String? = null,
   onDeepLinkConsumed: () -> Unit = {},
-  onCheckForUpdate: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -142,7 +128,6 @@ fun TamashaApp(
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var currentAppIconKey by remember { mutableStateOf(AppIconManager.getCurrentAppIcon(context)) }
   var showAppIconPicker by remember { mutableStateOf(false) }
-  var showNativeMenu by remember { mutableStateOf(false) }
   var siteSurfaceColor by remember { mutableStateOf<Color?>(null) }
   var siteIsDark by remember { mutableStateOf<Boolean?>(null) }
   val fallbackSurfaceColor = MaterialTheme.colorScheme.background
@@ -198,6 +183,21 @@ fun TamashaApp(
     val host = runCatching { Uri.parse(rawUrl).host?.lowercase() }.getOrNull().orEmpty()
     return host == WebViewViewModel.ALLOWED_HOST_SUFFIX ||
       host.endsWith(".${WebViewViewModel.ALLOWED_HOST_SUFFIX}")
+  }
+
+  fun handleYouSeriesPlusRequired() {
+    Toast.makeText(
+        context,
+        context.getString(R.string.app_icon_plus_required_toast),
+        Toast.LENGTH_SHORT,
+      )
+      .show()
+    if (currentPageTrusted.get()) {
+      webViewRef?.evaluateJavascript(
+        "if(typeof openYouSeriesPlusSheet==='function')openYouSeriesPlusSheet();",
+        null,
+      )
+    }
   }
 
   fun showDownloadCompleteSnackbar(fileName: String, fileUri: Uri?, mimeType: String?) {
@@ -813,9 +813,14 @@ fun TamashaApp(
                   isCurrentPageTrusted = { currentPageTrusted.get() },
                   onIconChanged = { activeKey -> currentAppIconKey = activeKey },
                   onOpenPicker = {
-                    currentAppIconKey = AppIconManager.getCurrentAppIcon(ctx)
-                    showAppIconPicker = true
+                    if (AppIconManager.isYouSeriesPlus(ctx)) {
+                      currentAppIconKey = AppIconManager.getCurrentAppIcon(ctx)
+                      showAppIconPicker = true
+                    } else {
+                      handleYouSeriesPlusRequired()
+                    }
                   },
+                  onPlusRequired = { handleYouSeriesPlusRequired() },
                 ),
                 "YouSeriesAppIconBridge",
               )
@@ -983,7 +988,9 @@ fun TamashaApp(
                     currentPageTrusted.set(trusted)
                     if (trusted) {
                       view?.evaluateJavascript(
-                        TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken),
+                        TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken) +
+                          "\n" +
+                          TamashaWebScripts.buildAppIconBridgeJs(bridgeToken),
                         null,
                       )
                     }
@@ -998,7 +1005,9 @@ fun TamashaApp(
                       if (trusted) {
                         TamashaWebScripts.buildCombinedUiPolishJs(bridgeToken) +
                           "\n" +
-                          TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken)
+                          TamashaWebScripts.buildMedianOneSignalBridgeJs(bridgeToken) +
+                          "\n" +
+                          TamashaWebScripts.buildAppIconBridgeJs(bridgeToken)
                       } else {
                         TamashaWebScripts.buildCombinedUiPolishJs(bridgeToken)
                       }
@@ -1261,79 +1270,19 @@ fun TamashaApp(
       )
     }
 
-    // Subtle native app menu (edge-anchored so it never covers header or bottom bar icons)
-    if (!uiState.isFullscreenVideo && !uiState.isSplashVisible && uiState.errorState == null) {
-      Box(
-        modifier =
-          Modifier.align(Alignment.CenterEnd)
-            .navigationBarsPadding()
-            .padding(end = 4.dp),
-      ) {
-        IconButton(
-          onClick = { showNativeMenu = true },
-          modifier = Modifier.testTag("native_app_menu_button"),
-        ) {
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-            tonalElevation = 2.dp,
-            modifier = Modifier.size(34.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(id = R.string.native_menu_cd),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
-        }
-        DropdownMenu(
-          expanded = showNativeMenu,
-          onDismissRequest = { showNativeMenu = false },
-        ) {
-          DropdownMenuItem(
-            text = { Text(text = stringResource(id = R.string.native_menu_change_icon)) },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Rounded.Palette,
-                contentDescription = null,
-              )
-            },
-            onClick = {
-              showNativeMenu = false
-              currentAppIconKey = AppIconManager.getCurrentAppIcon(context)
-              showAppIconPicker = true
-            },
-            modifier = Modifier.testTag("menu_change_app_icon_item"),
-          )
-          DropdownMenuItem(
-            text = { Text(text = stringResource(id = R.string.native_menu_check_update)) },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Rounded.SystemUpdate,
-                contentDescription = null,
-              )
-            },
-            onClick = {
-              showNativeMenu = false
-              onCheckForUpdate()
-            },
-            modifier = Modifier.testTag("menu_check_update_item"),
-          )
-        }
-      }
-    }
-
     // Animated brand splash screen overlay
     SplashOverlay(visible = uiState.isSplashVisible)
 
-    // Custom App Icon Switcher picker dialog (YouSeries+)
+    // Custom App Icon Switcher picker dialog (opened only via JS bridge for YouSeries+ members)
     if (showAppIconPicker) {
       AppIconPickerDialog(
         currentIconKey = currentAppIconKey,
         onSelectIcon = { option ->
+          if (!AppIconManager.canUseIcon(context, option)) {
+            showAppIconPicker = false
+            handleYouSeriesPlusRequired()
+            return@AppIconPickerDialog
+          }
           val updated = AppIconManager.setAppIcon(context, option.key)
           if (updated) {
             currentAppIconKey = option.key

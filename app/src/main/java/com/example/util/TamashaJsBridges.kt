@@ -137,6 +137,7 @@ class YouSeriesAppIconBridge(
   private val isCurrentPageTrusted: () -> Boolean,
   private val onIconChanged: (String) -> Unit,
   private val onOpenPicker: () -> Unit,
+  private val onPlusRequired: () -> Unit,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -144,9 +145,26 @@ class YouSeriesAppIconBridge(
     token == bridgeToken && isCurrentPageTrusted()
 
   @JavascriptInterface
+  fun setYouSeriesPlusStatus(token: String?, isPlus: Boolean) {
+    if (!isAuthorized(token)) return
+    AppIconManager.setYouSeriesPlusStatus(context, isPlus)
+  }
+
+  @JavascriptInterface
+  fun isYouSeriesPlus(token: String?): Boolean {
+    if (!isAuthorized(token)) return false
+    return AppIconManager.isYouSeriesPlus(context)
+  }
+
+  @JavascriptInterface
   fun setAppIcon(token: String?, iconKey: String?): Boolean {
     if (!isAuthorized(token)) return false
-    val updated = AppIconManager.setAppIcon(context, iconKey)
+    val target = AppIconOption.fromKey(iconKey) ?: return false
+    if (!AppIconManager.canUseIcon(context, target)) {
+      mainHandler.post { onPlusRequired() }
+      return false
+    }
+    val updated = AppIconManager.setAppIcon(context, target.key)
     if (updated) {
       val activeKey = AppIconManager.getCurrentAppIcon(context)
       mainHandler.post { onIconChanged(activeKey) }
@@ -163,6 +181,10 @@ class YouSeriesAppIconBridge(
   @JavascriptInterface
   fun openIconPicker(token: String?) {
     if (!isAuthorized(token)) return
+    if (!AppIconManager.isYouSeriesPlus(context)) {
+      mainHandler.post { onPlusRequired() }
+      return
+    }
     mainHandler.post { onOpenPicker() }
   }
 }
@@ -460,23 +482,225 @@ object TamashaWebScripts {
     return """
     (function() {
       if (!window.YouSeriesAppIconBridge) return;
-      if (window.YouSeriesAppIcon && window.YouSeriesAppIcon.__youSeriesBridged) return;
       var _token = $quotedToken;
-      window.YouSeriesAppIcon = {
-        __youSeriesBridged: true,
-        setAppIcon: function(iconKey) {
-          return Boolean(window.YouSeriesAppIconBridge.setAppIcon(_token, String(iconKey || '')));
-        },
-        getCurrentAppIcon: function() {
-          return String(window.YouSeriesAppIconBridge.getCurrentAppIcon(_token) || 'default');
-        },
-        openPicker: function() {
-          window.YouSeriesAppIconBridge.openIconPicker(_token);
-        }
-      };
+      if (!window.YouSeriesApp || !window.YouSeriesApp.__youSeriesBridged) {
+        window.YouSeriesApp = {
+          __youSeriesBridged: true,
+          setYouSeriesPlusStatus: function(isPlus) {
+            window.YouSeriesAppIconBridge.setYouSeriesPlusStatus(_token, isPlus === true);
+          },
+          isYouSeriesPlus: function() {
+            return Boolean(window.YouSeriesAppIconBridge.isYouSeriesPlus(_token));
+          },
+          setAppIcon: function(iconKey) {
+            return Boolean(window.YouSeriesAppIconBridge.setAppIcon(_token, String(iconKey || '')));
+          },
+          getCurrentAppIcon: function() {
+            return String(window.YouSeriesAppIconBridge.getCurrentAppIcon(_token) || 'default');
+          },
+          openIconPicker: function() {
+            window.YouSeriesAppIconBridge.openIconPicker(_token);
+          }
+        };
+      }
+      if (!window.YouSeriesAppIcon || !window.YouSeriesAppIcon.__youSeriesBridged) {
+        window.YouSeriesAppIcon = {
+          __youSeriesBridged: true,
+          setAppIcon: function(iconKey) {
+            return window.YouSeriesApp.setAppIcon(iconKey);
+          },
+          getCurrentAppIcon: function() {
+            return window.YouSeriesApp.getCurrentAppIcon();
+          },
+          openPicker: function() {
+            window.YouSeriesApp.openIconPicker();
+          }
+        };
+      }
     })();
   """
   }
+
+  /**
+   * Injects a native-styled "Change App Icon" row directly inside the website's Settings
+   * bottom sheet right below "YouSeries+ Membership & Themes" (where "YouSeries+ Customization"
+   * used to appear), using safe DOM APIs only. Tapping delegates to window.YouSeriesApp.openIconPicker(),
+   * which enforces YouSeries+ gating.
+   */
+  const val SETTINGS_SHEET_ICON_ROW_JS = """
+    (function() {
+      if (window.__youSeriesSettingsIconInjector) {
+        window.__youSeriesSettingsIconInjector();
+        return;
+      }
+      var ROW_ATTR = 'data-youseries-native-icon-row';
+
+      var findRowElement = function(sheet, phrase) {
+        var nodes = sheet.querySelectorAll('button, a, [role="button"], li, div');
+        var best = null;
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          if (el.getAttribute(ROW_ATTR) === 'true') continue;
+          var txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt || txt.indexOf(phrase) === -1) continue;
+          if (txt.length > 90) continue;
+          var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+          if (rect && (rect.height < 32 || rect.height > 110)) continue;
+          best = el;
+        }
+        if (!best) return null;
+        while (best.parentElement && best.parentElement !== sheet) {
+          var parent = best.parentElement;
+          var parentTxt = (parent.textContent || '').replace(/\s+/g, ' ').trim();
+          if (parentTxt.indexOf('Notifications') !== -1 ||
+              parentTxt.indexOf('Ads & Boost Post') !== -1 ||
+              parentTxt.indexOf('Help Desk') !== -1) {
+            break;
+          }
+          best = parent;
+        }
+        return best;
+      };
+
+      var hasExistingAppIconItem = function(container) {
+        var items = container.querySelectorAll('button, a, [role="button"], li, div');
+        for (var i = 0; i < items.length; i++) {
+          var el = items[i];
+          if (el.getAttribute(ROW_ATTR) === 'true') return true;
+          var txt = (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (txt.length <= 45 && (txt === 'change app icon' || txt === 'change your app icon' || txt === 'app icon')) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      var createNativeStyleRow = function(anchorRow) {
+        var cs = window.getComputedStyle(anchorRow);
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.setAttribute(ROW_ATTR, 'true');
+        row.style.display = 'flex';
+        row.style.alignItems = 'center';
+        row.style.width = '100%';
+        row.style.boxSizing = 'border-box';
+        row.style.background = 'transparent';
+        row.style.border = 'none';
+        row.style.borderBottom = cs.borderBottom && cs.borderBottom !== '0px none rgb(0, 0, 0)'
+          ? cs.borderBottom
+          : '1px solid rgba(128, 128, 128, 0.18)';
+        row.style.padding = cs.paddingTop && cs.paddingTop !== '0px'
+          ? (cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft)
+          : '16px 20px';
+        row.style.minHeight = '52px';
+        row.style.textAlign = 'left';
+        row.style.cursor = 'pointer';
+        row.style.color = cs.color || 'inherit';
+        row.style.fontFamily = cs.fontFamily || 'inherit';
+        row.style.fontSize = cs.fontSize || '15px';
+        row.style.fontWeight = cs.fontWeight || '500';
+        row.style.gap = '14px';
+
+        var iconSpan = document.createElement('span');
+        iconSpan.textContent = '\uD83C\uDFA8';
+        iconSpan.style.fontSize = '20px';
+        iconSpan.style.lineHeight = '1';
+        iconSpan.style.flexShrink = '0';
+        iconSpan.style.width = '24px';
+        iconSpan.style.textAlign = 'center';
+
+        var textWrap = document.createElement('span');
+        textWrap.style.display = 'flex';
+        textWrap.style.flexDirection = 'column';
+        textWrap.style.flex = '1';
+        textWrap.style.minWidth = '0';
+
+        var titleSpan = document.createElement('span');
+        titleSpan.textContent = 'YouSeries+ App Icon';
+        titleSpan.style.lineHeight = '1.3';
+
+        var subSpan = document.createElement('span');
+        subSpan.textContent = 'Change launcher icon';
+        subSpan.style.fontSize = '12px';
+        subSpan.style.opacity = '0.68';
+        subSpan.style.fontWeight = '400';
+        subSpan.style.marginTop = '2px';
+
+        textWrap.appendChild(titleSpan);
+        textWrap.appendChild(subSpan);
+
+        var badge = document.createElement('span');
+        badge.textContent = 'PLUS';
+        badge.style.fontSize = '10px';
+        badge.style.fontWeight = '700';
+        badge.style.letterSpacing = '0.4px';
+        badge.style.padding = '3px 8px';
+        badge.style.borderRadius = '999px';
+        badge.style.background = 'rgba(217, 119, 6, 0.14)';
+        badge.style.color = '#d97706';
+        badge.style.flexShrink = '0';
+
+        row.appendChild(iconSpan);
+        row.appendChild(textWrap);
+        row.appendChild(badge);
+
+        row.addEventListener('click', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (window.YouSeriesApp && typeof window.YouSeriesApp.openIconPicker === 'function') {
+            window.YouSeriesApp.openIconPicker();
+          }
+        });
+        return row;
+      };
+
+      var injectIfNeeded = function() {
+        try {
+          var bodyText = document.body ? (document.body.textContent || '') : '';
+          if (bodyText.indexOf('YouSeries+ Membership & Themes') === -1 &&
+              bodyText.indexOf('Ads & Boost Post') === -1) {
+            return;
+          }
+          var anchor = findRowElement(document.body, 'YouSeries+ Membership & Themes');
+          var insertBeforeAnchor = false;
+          if (!anchor) {
+            anchor = findRowElement(document.body, 'Ads & Boost Post');
+            insertBeforeAnchor = true;
+          }
+          if (!anchor || !anchor.parentElement) return;
+          var listParent = anchor.parentElement;
+          if (hasExistingAppIconItem(listParent)) return;
+
+          // If old YouSeries+ Customization row is still present, place right after it.
+          var customRow = findRowElement(listParent, 'YouSeries+ Customization');
+          var targetRef = (!insertBeforeAnchor && customRow && customRow.parentElement === listParent)
+            ? customRow.nextSibling
+            : (insertBeforeAnchor ? anchor : anchor.nextSibling);
+
+          var row = createNativeStyleRow(anchor);
+          listParent.insertBefore(row, targetRef);
+        } catch (e) {}
+      };
+
+      window.__youSeriesSettingsIconInjector = injectIfNeeded;
+      injectIfNeeded();
+
+      var pending = false;
+      var schedule = function() {
+        if (pending) return;
+        pending = true;
+        setTimeout(function() {
+          pending = false;
+          injectIfNeeded();
+        }, 120);
+      };
+      if (window.MutationObserver && document.body) {
+        var obs = new MutationObserver(schedule);
+        obs.observe(document.body, { childList: true, subtree: true });
+      }
+      document.addEventListener('click', schedule, true);
+    })();
+  """
 
   fun buildCombinedUiPolishJs(bridgeToken: String): String =
     HIDE_SCROLLBARS_JS + "\n" + DISABLE_TEXT_SELECTION_JS + "\n" + buildNativeInstagramPolishJs(bridgeToken)
@@ -491,6 +715,8 @@ object TamashaWebScripts {
       buildMedianOneSignalBridgeJs(bridgeToken) +
       "\n" +
       buildAppIconBridgeJs(bridgeToken) +
+      "\n" +
+      SETTINGS_SHEET_ICON_ROW_JS +
       "\n" +
       buildTrustedBridgeBootstrapJs(bridgeToken)
 }
